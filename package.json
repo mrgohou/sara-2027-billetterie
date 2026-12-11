@@ -1,0 +1,40 @@
+{
+  "name": "sara-2027-billetterie-3d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5176",
+    "build": "vite build",
+    "preview": "vite preview",
+    "build:offline": "vite build --config vite.offline.config.js && node scripts/rename-offline.mjs",
+    "test": "node scripts/test-parcours.mjs",
+    "seed": "node scripts/seed.mjs",
+    "serveur": "node scripts/serveur-local.mjs",
+    "test:serveur": "node scripts/test-serveur.mjs",
+    "build:admin": "vite build --config vite.admin.config.js",
+    "en-ligne": "node scripts/serveur-en-ligne.mjs",
+    "test:en-ligne": "node scripts/test-en-ligne.mjs"
+  },
+  "dependencies": {
+    "@fontsource/dosis": "^5.2.0",
+    "@fontsource/figtree": "^5.2.0",
+    "@zxing/browser": "^0.1.5",
+    "@zxing/library": "^0.21.3",
+    "bwip-js": "^4.11.4",
+    "gsap": "^3.15.1",
+    "nodemailer": "^10.6.3",
+    "pdfkit": "^0.17.2",
+    "pg": "^8.23.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "embedded-postgres": "17.12.0-beta.19",
+    "puppeteer-core": "^25.18.1",
+    "vite": "^8.3.8",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

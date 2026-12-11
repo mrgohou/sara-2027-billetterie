@@ -1,0 +1,37 @@
+# Mise en ligne sur Render (render.com) : « New » → « Blueprint », puis choisir ce dépôt.
+# Un seul service : espace admin, appli de contrôle, site client, paiement CinetPay et mails, en HTTPS.
+# La base est le PostgreSQL d'un projet Supabase (adresse « Session pooler »). Voir README, « Mise en ligne ».
+services:
+  - type: web
+    name: sara-2027
+    runtime: node
+    region: frankfurt
+    # « starter » : toujours allumé. L'offre gratuite s'endort après 15 minutes : sessions et mails perdus.
+    plan: starter
+    buildCommand: npm ci && npm run build && npm run build:admin
+    startCommand: npm run en-ligne
+    healthCheckPath: /sante
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # adresse de ce service, en https (celle donnée par Render, ou votre nom de domaine)
+      - key: ADMIN_URL
+        sync: false
+      # adresse du site client (votre nom de domaine pour le site, branché sur ce même service)
+      - key: SITE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPERADMIN_PASSWORD
+        sync: false
+      - key: CINETPAY_API_KEY
+        sync: false
+      - key: CINETPAY_API_PASSWORD
+        sync: false
+      # lus à la construction des pages : le site appelle ce serveur, l'espace admin connaît le site
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_KEY
+        value: sara-public
+      - key: VITE_SITE_URL
+        sync: false

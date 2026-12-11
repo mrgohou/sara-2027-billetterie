@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Régler ma réservation · SARA 2027</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f2b1b'/%3E%3Cpath d='M16 21Q8 13 16 4Q24 13 16 21' fill='%23febf00'/%3E%3Cpath d='M16 20Q14 25 16 29' stroke='%2368bc02' stroke-width='3' fill='none'/%3E%3C/svg%3E" />
+  </head>
+  <body class="pay-page">
+    <main class="pay-card">
+      <div class="logo" data-logo></div>
+      <div id="state" role="status"><p>Chargement de votre réservation…</p></div>
+
+      <div id="content" hidden>
+        <h1 id="title"></h1>
+        <p id="lead"></p>
+        <table id="summary"></table>
+
+        <form id="choose" novalidate>
+          <fieldset>
+            <legend>Comment souhaitez-vous payer ?</legend>
+            <label class="opt"><input type="radio" name="method" value="pispi" />
+              <span class="opt-head"><b>Mobile Money PI-SPI</b><small>Scannez le QR code SARA 2027 avec votre application</small></span></label>
+            <div class="detail" data-for="pispi" hidden>
+              <div id="qr" class="qr"></div>
+              <p id="alias"></p>
+              <p class="hint">Indiquez la référence <b data-code></b> dans le motif du paiement.</p>
+            </div>
+            <label class="opt"><input type="radio" name="method" value="virement" />
+              <span class="opt-head"><b>Virement bancaire</b><small>Coordonnées bancaires du SARA 2027</small></span></label>
+            <div class="detail" data-for="virement" hidden>
+              <dl id="bank"></dl>
+              <p class="hint">Indiquez la référence <b data-code></b> dans le libellé du virement.</p>
+            </div>
+            <label class="opt"><input type="radio" name="method" value="cheque" />
+              <span class="opt-head"><b>Chèque</b><small>À remettre à votre commercial</small></span></label>
+            <div class="detail" data-for="cheque" hidden>
+              <p>Libellez le chèque à l’ordre de <b id="cheque-to">SARA 2027</b>, inscrivez la référence <b data-code></b> au dos et remettez-le à votre commercial.</p>
+            </div>
+          </fieldset>
+          <p class="err" id="error" role="alert"></p>
+          <button id="finish" class="finish" disabled>Terminer</button>
+        </form>
+      </div>
+    </main>
+    <script type="module" src="/src/pay.js"></script>
+  </body>
+</html>

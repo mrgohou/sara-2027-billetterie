@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#1f2b1b" />
+    <link rel="manifest" href="/controle.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/controle-apple-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="SARA Contrôle" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Contrôle des entrées · SARA 2027</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f2b1b'/%3E%3Cpath d='M16 21Q8 13 16 4Q24 13 16 21' fill='%23febf00'/%3E%3Cpath d='M16 20Q14 25 16 29' stroke='%2368bc02' stroke-width='3' fill='none'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <main id="gate" class="gate" hidden>
+      <form id="login" class="card">
+        <h1>Contrôle des entrées</h1>
+        <p>Connectez-vous avec votre compte de l’équipe SARA 2027.</p>
+        <label>Identifiant <input name="id" autocomplete="username" autocapitalize="none" spellcheck="false" required /></label>
+        <label>Mot de passe <input name="password" type="password" autocomplete="current-password" required /></label>
+        <p class="error" role="alert"></p>
+        <button class="primary">Se connecter</button>
+      </form>
+    </main>
+
+    <main id="app" hidden>
+      <header class="top">
+        <div>
+          <h1>Contrôle des entrées</h1>
+          <p id="who"></p>
+        </div>
+        <a class="back" href="/">Espace admin</a>
+      </header>
+
+      <p id="offline" class="offline" role="alert" hidden>Pas de réseau : les billets ne peuvent pas être vérifiés. Attendez le retour de la connexion.</p>
+      <div id="install-row" class="install" hidden><span>Installez l’appli sur cet appareil pour l’ouvrir d’un geste.</span><button id="install" class="ghost">Installer</button></div>
+
+      <section id="result" class="result idle" role="status" aria-live="assertive">
+        <p class="verdict">Prêt à scanner</p>
+        <p class="detail">Présentez le QR code ou le code-barres du billet.</p>
+      </section>
+
+      <div id="undo-row" hidden><button id="undo" class="ghost">Annuler ce passage</button></div>
+
+      <form id="manual" class="manual" autocomplete="off">
+        <label for="code">Code du billet <small>douchette ou saisie</small></label>
+        <div class="row">
+          <input id="code" name="code" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="SARA-XXXX-XXXX-XXXX" maxlength="40" />
+          <button class="primary">Vérifier</button>
+        </div>
+      </form>
+
+      <section class="camera">
+        <button id="cam-toggle" class="primary wide">Scanner avec la caméra</button>
+        <video id="video" muted playsinline hidden></video>
+        <p id="cam-error" class="error" role="alert"></p>
+      </section>
+
+      <section class="stats" aria-label="Entrées du jour">
+        <div><b id="s-today">0</b><span>entrées aujourd’hui</span></div>
+        <div><b id="s-visitors">0</b><span>visiteurs</span></div>
+        <div><b id="s-exhibitors">0</b><span>exposants</span></div>
+      </section>
+    </main>
+    <script type="module" src="./controle.js"></script>
+  </body>
+</html>

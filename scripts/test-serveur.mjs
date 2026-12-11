@@ -1,0 +1,387 @@
+// Vérifie les règles de réservation sur un vrai PostgreSQL, avec des acheteurs simultanés.   npm run test:serveur
+import { randomUUID as uuid } from 'node:crypto';
+import http from 'node:http';
+import { FAKE_KEY, FAKE_PASSWORD, startFakeCinetPay } from './cinetpay-essai.mjs';
+import { startSink } from './messagerie-essai.mjs';
+import { startLocal } from './serveur-local.mjs';
+import { createPaymentHandler } from '../supabase/functions/cinetpay/core.js';
+
+const SPACE = 'http://localhost:5198';
+const fake = await startFakeCinetPay(5195);
+const s = await startLocal({ port: 5197, dbPort: 5497, adminUrl: SPACE, cinetpay: { apiKey: FAKE_KEY, apiPassword: FAKE_PASSWORD, baseUrl: fake.url } });
+const sink = await startSink(5199);
+const space = http.createServer((req, res) => s.adminApi(req, res, () => res.writeHead(404).end()));
+await new Promise((resolve) => space.listen(5198, 'localhost', resolve));
+let failures = 0;
+const check = (label, ok, detail = '') => {
+  console.log(`${ok ? '  ok  ' : '  RATÉ'} ${label}${ok || detail === '' ? '' : ` (${detail})`}`);
+  if (!ok) failures++;
+};
+const err = (p) => p.then(() => 'aucune erreur', (e) => e.message);
+const refused = async (label, p, code) => {
+  const m = await err(p);
+  check(label, m === code, m);
+};
+const price = async (id) => (await s.admin.query('select price from stands where id = $1', [id])).rows[0].price;
+const buyer = { first: 'Awa', last: 'Test', company: 'Ferme test', species: 'Bovins', email: 'awa@example.com', tel: '+2250700000000' };
+const order = (session, stands, entries, total, id = uuid(), b = buyer) =>
+  s.rpc('create_order', { p_session: session, p_order: id, p_buyer: b, p_stands: stands, p_entries: entries, p_total: total });
+const hold = (session, ids) => s.rpc('hold_stands', { p_session: session, p_ids: ids });
+const expire = (session) => s.admin.query(`update holds set expires_at = now() - interval '1 second' where session_id = $1`, [session]);
+
+try {
+  const [a, b] = [uuid(), uuid()];
+  check('tout est libre au départ', JSON.stringify(await s.rpc('availability', { p_session: null })) === '{"sold":[],"held":[]}');
+
+  // 40 acheteurs veulent le même emplacement au même instant
+  const race = await Promise.allSettled(Array.from({ length: 40 }, () => hold(uuid(), ['H-100', 'H-102'])));
+  check('40 acheteurs simultanés : un seul obtient l’emplacement', race.filter((r) => r.status === 'fulfilled').length === 1);
+  check('les 39 autres sont prévenus', race.filter((r) => r.reason?.message === 'stand_unavailable').length === 39);
+
+  const h = await hold(a, ['H-120', 'ME-20']);
+  check('gardés 10 minutes', h.ids.length === 2 && h.seconds >= 598 && h.seconds <= 600, JSON.stringify(h));
+  await refused('tout ou rien : un pris, un libre', hold(b, ['H-120', 'H-122']), 'stand_unavailable');
+  check('le libre n’est pas resté bloqué', !(await s.rpc('availability', { p_session: null })).held.includes('H-122'));
+  await refused('emplacement inconnu', hold(b, ['ZZ-1']), 'stand_unavailable');
+  await refused('6 emplacements au plus', hold(a, ['A01', 'A02', 'A03', 'A04', 'A05']), 'too_many_stands');
+  await s.rpc('release_stands', { p_session: b, p_ids: ['H-120'] });
+  check('impossible de libérer l’emplacement d’un autre', (await s.rpc('availability', { p_session: null })).held.includes('H-120'));
+  check('l’acheteur peut reprendre les siens', !(await s.rpc('availability', { p_session: a })).held.includes('H-120') && (await hold(a, ['H-120'])).ids.length === 2);
+  const x1 = await s.rpc('extend_hold', { p_session: a });
+  const x2 = await s.rpc('extend_hold', { p_session: a });
+  check('+ 5 min, une seule fois', x1.seconds > 890 && x2.seconds <= x1.seconds && x2.extended);
+
+  const total = (await price('H-120')) + (await price('ME-20')) + 2 * 1000 + 500;
+  const entries = [{ day: 3, type: 'adulte', qty: 2 }, { day: 3, type: 'enfant', qty: 1 }];
+  await refused('prix modifié par le navigateur', order(a, ['H-120', 'ME-20'], entries, 1), 'price_changed');
+  await refused('emplacement gardé par un autre', order(b, ['H-120'], [], await price('H-120')), 'hold_expired');
+  await refused('entrées négatives', order(b, [], [{ day: 1, type: 'adulte', qty: -2 }], -2000), 'invalid_request');
+  await refused('jour inexistant', order(b, [], [{ day: 11, type: 'adulte', qty: 1 }], 1000), 'invalid_request');
+  await refused('commande vide', order(b, [], [], 0), 'invalid_request');
+  await refused('e-mail invalide', order(b, [], [{ day: 1, type: 'adulte', qty: 1 }], 1000, uuid(), { ...buyer, email: 'awa' }), 'invalid_buyer');
+  await refused('espèce exigée pour le bétail', order(a, ['H-120', 'ME-20'], entries, total, uuid(), { ...buyer, species: '' }), 'invalid_buyer');
+
+  const id = uuid();
+  const twice = await Promise.all([1, 2, 3].map(() => order(a, ['H-120', 'ME-20'], entries, total, id)));
+  check('réservation envoyée trois fois : pas de doublon', (await s.admin.query('select 1 from orders')).rowCount === 1 && twice.every((o) => o.code === twice[0].code) && /^SARA-[0-9A-F]{8}$/.test(twice[0].code));
+  await refused('réservation d’un autre', order(b, ['H-120'], [], 1, id), 'invalid_request');
+  const free = async (x) => !(await s.rpc('availability', { p_session: null })).sold.includes(x);
+  check('emplacements réservés aussitôt', !(await free('H-120')) && !(await free('ME-20')) && !(await s.rpc('availability', { p_session: null })).held.includes('H-120'));
+  await refused('un emplacement réservé ne se reprend pas', hold(b, ['H-120']), 'stand_unavailable');
+  check('le client n’attend pas de mail tant que la messagerie n’est pas réglée', twice[0].mail === false);
+
+  // délai dépassé
+  await hold(a, ['A01']);
+  await expire(a);
+  check('délai dépassé : de nouveau libre', !(await s.rpc('availability', { p_session: null })).held.includes('A01') && !(await s.rpc('my_hold', { p_session: a })).ids.length);
+  await hold(b, ['A01']);
+  await refused('réservation trop tardive refusée', order(a, ['A01'], [], await price('A01')), 'hold_expired');
+  check('le nouvel acheteur garde son emplacement', (await s.rpc('my_hold', { p_session: b })).ids.join() === 'A01');
+
+  // ---------- espace admin ----------
+  let cookie = '';
+  const admin = async (action, body = {}, headers = {}) => {
+    const res = await fetch(`${SPACE}/api/${action}`, { method: 'POST', headers: { Origin: SPACE, Cookie: cookie, ...headers }, body: JSON.stringify(body) });
+    cookie = res.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+    return { status: res.status, ...(await res.json()) };
+  };
+  check('données refusées sans connexion', (await admin('data')).status === 401);
+  check('mauvais mot de passe refusé', (await admin('login', { id: 'adminsara', password: 'faux' })).status === 403);
+  const me = await admin('login', { id: 'adminsara', password: 'sara2027' });
+  check('superadmin : adminsara / sara2027', me.status === 200 && me.role === 'super' && !me.temporary);
+  check('demande venue d’un autre site refusée', (await admin('data', {}, { Origin: 'http://localhost:5176' })).status === 403);
+  let d = await admin('data');
+  check('la réservation arrive dans l’espace admin', d.orders.length === 1 && d.orders[0].status === 'new' && d.orders[0].stands.length === 2 && d.orders[0].entries.length === 2 && d.orders[0].phone === buyer.tel);
+  check('aucun mot de passe ne sort', !JSON.stringify(d).includes('sara2027') && !JSON.stringify(d.accounts).includes('password'));
+  check('chaque emplacement porte son espace', d.stands.find((x) => x.id === 'ME-20').sector === 'betail' && d.stands.filter((x) => x.sector === 'engins').length === 24);
+
+  // mails
+  check('messagerie injoignable : rien n’est enregistré', /injoignable/.test((await admin('mail', { email: 'admin@example.com', from: 'sara@example.com', host: 'localhost', port: 5196, user: '', pass: '' })).message) && !(await admin('data')).smtp);
+  const smtp = await admin('mail', { email: 'admin@example.com', from: 'sara@example.com', host: 'localhost', port: 5199, user: '', pass: '' });
+  check('messagerie réglée, mail d’essai reçu', smtp.status === 200 && sink.mails[0]?.to === 'admin@example.com', JSON.stringify(smtp));
+  await s.mailer.flush();
+  const about = (code) => sink.mails.filter((m) => m.raw.includes(code)).map((m) => m.to).sort().join();
+  check('les mails en attente partent : client et admin', about(twice[0].code) === 'admin@example.com,awa@example.com', about(twice[0].code));
+  // entrées visiteurs : payées en ligne, puis reçu par mail
+  const visitId = uuid();
+  const visit = await order(b, [], [{ day: 1, type: 'adulte', qty: 1 }], 1000, visitId, { ...buyer, first: '<b>Awa</b>' });
+  await s.mailer.flush();
+  check('entrées non payées : aucun mail', about(visit.code) === '', about(visit.code));
+  await refused('moyen de paiement inconnu', s.rpc('pay_entries', { p_session: b, p_order: visitId, p_method: 'bitcoin' }), 'invalid_request');
+  await refused('paiement de la commande d’un autre', s.rpc('pay_entries', { p_session: a, p_order: visitId, p_method: 'wave' }), 'order_not_found');
+  await refused('une réservation de stands ne se paie pas comme des entrées', s.rpc('pay_entries', { p_session: a, p_order: id, p_method: 'wave' }), 'invalid_request');
+  await Promise.all([1, 2].map(() => s.rpc('pay_entries', { p_session: b, p_order: visitId, p_method: 'wave' })));
+  await s.mailer.flush();
+  const paid = (await s.admin.query('select status, pay_method, paid_at from orders where id = $1', [visitId])).rows[0];
+  check('entrées payées par Wave', paid.status === 'paid' && paid.pay_method === 'wave' && paid.paid_at);
+  check('reçu envoyé une seule fois au visiteur', about(visit.code) === 'awa@example.com', about(visit.code));
+  check('texte du client neutralisé dans le mail', sink.mails.filter((m) => m.raw.includes(visit.code)).every((m) => !m.raw.split('text/html')[1].includes('<b>Awa')));
+  check('aucun mail en double', sink.mails.length === 4, sink.mails.length);
+  await admin('resend', { id });
+  check('renvoi à la demande', sink.mails.length === 6, sink.mails.length);
+
+  // gestion
+  await admin('status', { id, status: 'cancelled' });
+  check('annuler libère les emplacements', (await free('H-120')) && (await free('ME-20')));
+  await hold(b, ['H-120']);
+  check('rétablir est refusé si un emplacement est repris', (await admin('status', { id, status: 'confirmed' })).status === 400 && (await free('ME-20')));
+  await s.rpc('release_stands', { p_session: b, p_ids: ['H-120'] });
+  await admin('status', { id, status: 'confirmed' });
+  check('rétablir reprend les emplacements', !(await free('H-120')) && !(await free('ME-20')));
+  await s.mailer.flush();
+  const token = (await s.admin.query('select pay_token from orders where id = $1', [id])).rows[0].pay_token;
+  check('confirmé : lien de paiement envoyé à l’exposant', token?.length === 64 && sink.mails.some((m) => m.to === 'awa@example.com' && m.raw.replace(/=\r?\n/g, '').includes(token)));
+  check('lien inconnu refusé', (await s.rpc('payment_info', { p_token: 'x'.repeat(64) })) === null);
+  const info = await s.rpc('payment_info', { p_token: token });
+  check('le lien montre la réservation et le montant', info.code === twice[0].code && info.amount === total && info.stands.length === 2);
+  await refused('moyen inconnu refusé', s.rpc('declare_payment', { p_token: token, p_method: 'orange' }), 'invalid_request');
+  check('l’exposant choisit le virement', (await s.rpc('declare_payment', { p_token: token, p_method: 'virement' })).method === 'virement');
+  d = await admin('data');
+  check('le choix apparaît dans l’espace admin', d.orders.find((o) => o.id === id).payDeclaredAt && d.orders.find((o) => o.id === id).events.some((e) => e.action === 'declared:virement'));
+  // billets joints : pages du PDF reçu par le client
+  const pdfOf = (to, code) => {
+    const m = sink.mails.find((x) => x.to === to && x.raw.includes(code) && x.raw.includes('application/pdf'));
+    if (!m) return null;
+    const part = m.raw.split('application/pdf')[1];
+    const b64 = part.split(/\r?\n\r?\n/)[1].split(/\r?\n--/)[0].replace(/\s/g, '');
+    const pdf = Buffer.from(b64, 'base64').toString('latin1');
+    return { pages: (pdf.match(/\/Type \/Page\b/g) ?? []).length, pdf: pdf.startsWith('%PDF') };
+  };
+  const ticketsOf = async (oid) => (await s.admin.query('select code, kind, type, day from tickets where order_id = $1 order by seq', [oid])).rows;
+  // paiements : acompte puis solde
+  const sent = (code, word) => sink.mails.filter((m) => m.raw.includes(code) && m.raw.includes(word)).map((m) => m.to).sort().join();
+  check('paiement plus élevé que le montant refusé', (await admin('pay', { id, amount: total + 1, method: 'virement' })).status === 400);
+  const part = Math.round(total / 4);
+  const dep = await admin('pay', { id, amount: part, method: 'virement', at: new Date(Date.now() - 3600e3).toISOString() });
+  let row = (await s.admin.query('select status, release_at, paid_at from orders where id = $1', [id])).rows[0];
+  check('acompte : état « Acompte », délai de déblocage arrêté', dep.status === 'deposit' && row.status === 'deposit' && row.release_at === null && !row.paid_at, JSON.stringify(row));
+  await s.mailer.flush();
+  check('acompte : mails au client et au superadmin, avec le reste à solder', sent(twice[0].code, 'Reste à solder') === 'admin@example.com,awa@example.com', sent(twice[0].code, 'Reste à solder'));
+  check('le lien montre ce qui reste à payer', (await s.rpc('payment_info', { p_token: token })).paidSum === part);
+  check('un client qui a payé ne revient pas à « Contacté »', (await admin('status', { id, status: 'contacted' })).status === 400);
+  check('ni à « Annulé » : il se désiste', (await admin('status', { id, status: 'cancelled' })).status === 400);
+  const bal = await admin('pay', { id, amount: total - part, method: 'cheque' });
+  row = (await s.admin.query('select status, paid_at from orders where id = $1', [id])).rows[0];
+  check('solde : état « Soldé »', bal.status === 'paid' && row.status === 'paid' && row.paid_at && (await s.rpc('payment_info', { p_token: token })).status === 'paid');
+  await s.mailer.flush();
+  check('solde : mails au client et au superadmin', sent(twice[0].code, 'sold') && sent(twice[0].code, 'Chèque') === 'admin@example.com,awa@example.com', sent(twice[0].code, 'Chèque'));
+  check('rien de plus à payer', (await admin('pay', { id, amount: 1, method: 'cheque' })).status === 400);
+  const area = Number((await s.admin.query('select sum(s.area) a from order_stands os join stands s on s.id = os.stand_id where os.order_id = $1', [id])).rows[0].a);
+  const all = await ticketsOf(id);
+  const badges = all.filter((t) => t.kind === 'exhibitor');
+  const entriesQty = (await s.admin.query('select coalesce(sum(qty), 0)::int n from order_entries where order_id = $1', [id])).rows[0].n;
+  const wanted = Math.min(10, 2 + Math.max(0, Math.ceil(area / 9) - 1));
+  check(`soldé : ${wanted} badges exposant pour ${area} m²`, badges.length === wanted && badges.every((t) => t.day === null) && all.length === wanted + entriesQty, JSON.stringify(all));
+  const badgePdf = pdfOf('awa@example.com', twice[0].code);
+  check('soldé : badges et entrées en PDF joints au mail du client, une page chacun', badgePdf?.pdf && badgePdf.pages === all.length, JSON.stringify(badgePdf));
+  check('soldé : pas de billets dans les mails du superadmin', !sink.mails.some((m) => m.to === 'admin@example.com' && m.raw.includes(twice[0].code) && m.raw.includes('application/pdf')));
+  check('acompte : aucun badge avant le solde', !sink.mails.some((m) => m.raw.includes(twice[0].code) && m.raw.includes('Reste à solder') && m.raw.includes('application/pdf')));
+  // délai de déblocage dépassé
+  const [e1, eid] = [uuid(), uuid()];
+  await hold(e1, ['A03']);
+  await order(e1, ['A03'], [], await price('A03'), eid);
+  check('réservation : délai de déblocage de 7 jours', Math.abs((await s.admin.query('select release_at from orders where id = $1', [eid])).rows[0].release_at - Date.now() - 7 * 864e5) < 120e3);
+  await s.admin.query(`update orders set release_at = now() - interval '1 second' where id = $1`, [eid]);
+  check('délai dépassé : emplacement remis en vente', (await free('A03')) && (await s.admin.query('select status from orders where id = $1', [eid])).rows[0].status === 'expired');
+
+  // équipe : un commercial, ses emplacements, rien d'autre
+  check('identifiant invalide refusé', (await admin('createUser', { id: 'A B', name: 'X' })).status === 400);
+  const user = await admin('createUser', { id: 'aya.kouassi', name: 'Aya Kouassi', stands: ['A01', 'A02', 'H-120'] });
+  check('commercial créé avec un mot de passe provisoire', user.status === 200 && /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/.test(user.password), JSON.stringify(user));
+  check('identifiant unique', (await admin('createUser', { id: 'aya.kouassi', name: 'Aya' })).status === 400);
+  const direct = await admin('directSale', { stands: ['EN-01', 'EN-02'], buyer: { company: 'Agro Engins', last: 'Yao', email: 'yao@example.com', tel: '+2250700000001' }, paid: false });
+  const dRow = (await s.admin.query(`select status, channel, created_by, pay_token from orders where code = $1`, [direct.code])).rows[0];
+  check('hors vente : vendue directement par le superadmin', dRow?.channel === 'direct' && dRow.status === 'confirmed' && dRow.created_by === 'adminsara' && dRow.pay_token);
+  check('hors vente : emplacement déjà pris refusé', (await admin('directSale', { stands: ['EN-01'], buyer: { company: 'X', last: 'Y', email: 'y@example.com', tel: '+2250700000002' } })).status === 400);
+  const superCookie = cookie;
+  cookie = '';
+  check('commercial : mot de passe provisoire', (await admin('login', { id: 'aya.kouassi', password: user.password })).temporary === true);
+  check('rien avant d’avoir changé son mot de passe', (await admin('data')).status === 403);
+  check('nouveau mot de passe enregistré', (await admin('password', { current: user.password, password: 'aya-secret-2027' })).status === 200);
+  d = await admin('data');
+  check('le commercial ne voit que ses emplacements', d.me.role === 'user' && d.stands.length === 3 && !d.accounts);
+  check('et les réservations qui les contiennent', d.orders.length === 1 && d.orders[0].id === id);
+  for (const a2 of ['createUser', 'assign', 'resetPassword', 'directSale', 'block', 'catalog', 'mail', 'payment']) check(`réservé au superadmin : ${a2}`, (await admin(a2, {})).status === 403);
+  check('réservation d’un autre espace refusée', (await admin('status', { id: visitId, status: 'contacted' })).status === 404);
+  check('il traite les siennes', (await admin('note', { id, note: 'Rappeler lundi' })).status === 200);
+  // suivi commercial : réservation dans son espace, alerte, mails, acompte, désistement, remboursement
+  check('téléphone du commercial mal écrit refusé', (await admin('profile', { email: 'aya@example.com', phone: '0700' })).status === 400);
+  check('il enregistre ses coordonnées', (await admin('profile', { email: 'aya@example.com', phone: '+2250700000009' })).status === 200);
+  const [c, cid] = [uuid(), uuid()];
+  await hold(c, ['A02']);
+  const booked = await order(c, ['A02'], [], await price('A02'), cid, { ...buyer, first: 'Koffi', email: 'koffi@example.com', species: '' });
+  await s.mailer.flush();
+  check('réservation : mails au client, au commercial et au superadmin', about(booked.code) === 'admin@example.com,aya@example.com,koffi@example.com', about(booked.code));
+  check('le client reçoit les coordonnées de son commercial', sink.mails.some((m) => m.to === 'koffi@example.com' && m.raw.includes(booked.code) && m.raw.includes('+2250700000009') && m.raw.includes('aya@example.com')));
+  d = await admin('data');
+  check('la réservation et son alerte arrivent chez le commercial', d.orders.some((o) => o.id === cid) && d.notifications.some((n) => n.order === cid && n.kind === 'booked' && !n.readAt));
+  await admin('seen', {});
+  check('alertes marquées lues', (await admin('data')).notifications.every((n) => n.readAt));
+  check('paiement daté dans le futur refusé', (await admin('pay', { id: cid, amount: 1000, method: 'orange', at: '2099-01-01T00:00:00Z' })).status === 400);
+  check('acompte enregistré par le commercial', (await admin('pay', { id: cid, amount: 1000, method: 'orange' })).status === 'deposit');
+  check('désistement après acompte', (await admin('status', { id: cid, status: 'withdrawn' })).status === 200);
+  const w = (await s.admin.query('select status, refund from orders where id = $1', [cid])).rows[0];
+  check('désisté : emplacement remis en vente, remboursement en cours', w.status === 'withdrawn' && w.refund === 'pending' && (await free('A02')), JSON.stringify(w));
+  await s.mailer.flush();
+  check('désistement : mails au client, au commercial et au superadmin', sent(booked.code, 'sist') === 'admin@example.com,aya@example.com,koffi@example.com', sent(booked.code, 'sist'));
+  check('remboursé', (await admin('refund', { id: cid, refund: 'done' })).status === 200 && (await s.admin.query('select refund from orders where id = $1', [cid])).rows[0].refund === 'done');
+  check('pas de remboursement sans paiement', (await admin('refund', { id, refund: 'done' })).status === 400);
+  await admin('forgot', { id: 'aya.kouassi' });
+  const ayaCookie = cookie;
+  cookie = superCookie;
+  check('oubli : la demande arrive au superadmin', (await admin('data')).accounts.find((x) => x.id === 'aya.kouassi').resetRequested);
+  const reset = await admin('resetPassword', { id: 'aya.kouassi' });
+  check('le superadmin donne un nouveau mot de passe provisoire', reset.status === 200 && reset.password !== user.password);
+  cookie = ayaCookie;
+  check('les sessions du commercial sont fermées', (await admin('data')).status === 401);
+  cookie = superCookie;
+  await admin('setActive', { id: 'aya.kouassi', active: false });
+  cookie = '';
+  check('commercial désactivé : connexion refusée', (await admin('login', { id: 'aya.kouassi', password: reset.password })).status === 403);
+  cookie = superCookie;
+  await admin('block', { id: 'H-130', blocked: true });
+  await refused('emplacement retiré de la vente', hold(a, ['H-130']), 'stand_unavailable');
+  await admin('block', { id: 'H-130', blocked: false });
+  check('emplacement remis en vente', (await hold(a, ['H-130'])).ids.includes('H-130'));
+  check('un emplacement réservé ne se retire pas', (await admin('block', { id: 'H-120', blocked: true })).status === 400);
+  const { catalog } = await admin('data');
+  const before = await price('H-130');
+  const rates = Object.fromEntries(Object.entries(catalog.rates).map(([k, v]) => [k, v * 2]));
+  check('tarifs enregistrés', (await admin('catalog', { rates, tickets: catalog.tickets, startDate: '2027-01-15', provisional: false })).status === 200);
+  const now = await s.rpc('catalog');
+  check('le site reçoit les nouveaux tarifs et dates', (await price('H-130')) === before * 2 && now.startDate === '2027-01-15' && now.provisional === false);
+  d = await admin('data');
+  check('les réservations reçues gardent leur montant', d.orders.find((o) => o.id === id).amount === total);
+  await refused('ancien prix refusé', order(a, ['H-130'], [], before), 'price_changed');
+  // seconde session du superadmin, gardée pour le contrôle des entrées (la connexion va être suspendue)
+  const kept = cookie;
+  cookie = '';
+  await admin('login', { id: 'adminsara', password: 'sara2027' });
+  const gateCookie = cookie;
+  cookie = kept;
+  await admin('logout');
+  check('déconnexion', (await admin('data')).status === 401);
+  for (let i = 0; i < 5; i++) await admin('login', { id: 'adminsara', password: 'faux' });
+  check('5 erreurs : connexion suspendue', (await admin('login', { id: 'adminsara', password: 'sara2027' })).status === 429);
+
+  // ---------- paiement en ligne CinetPay, avec un faux CinetPay sur cet ordinateur ----------
+  const cp = async (action, body = {}) => {
+    const r = await fetch(`${s.url}/functions/v1/cinetpay/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.message);
+    return j;
+  };
+  const gateway = async (url, r) => (await fetch(`${url}?r=${r}`, { redirect: 'manual' })).headers.get('location');
+  const statusOf = async (oid) => (await s.admin.query('select status from orders where id = $1', [oid])).rows[0].status;
+  check('CinetPay : paiement en ligne disponible', (await cp('config')).enabled === true);
+  const [v2, v2id] = [uuid(), uuid()];
+  const v2o = await order(v2, [], [{ day: 1, type: 'adulte', qty: 2 }], (await s.rpc('catalog')).tickets.adulte * 2, v2id, { ...buyer, email: 'cinet@example.com' });
+  await refused('CinetPay : commande d’un autre refusée', cp('start', { session: a, order: v2id, method: 'orange' }), 'order_not_found');
+  await refused('CinetPay : moyen inconnu refusé', cp('start', { session: v2, order: v2id, method: 'bitcoin' }), 'invalid_request');
+  const st = await cp('start', { session: v2, order: v2id, method: 'orange' });
+  const sent1 = fake.payments.get(st.id)?.body;
+  const amount2 = (await s.admin.query('select amount from orders where id = $1', [v2id])).rows[0].amount;
+  check('CinetPay : paiement créé par le serveur, montant lu dans la base', st.url?.startsWith(fake.url) && sent1.amount === amount2 && sent1.currency === 'XOF' && sent1.payment_method === 'OM_CI', JSON.stringify(sent1));
+  check('CinetPay : adresses de retour de 120 caractères au plus', ['success_url', 'failed_url', 'notify_url'].every((k) => sent1[k].length <= 120));
+  check('CinetPay : ni clé ni jeton envoyés au navigateur', Object.keys(st).sort().join() === 'id,url');
+  check('CinetPay : rien n’est payé avant la confirmation', (await cp('check', { id: st.id })).status === 'pending' && (await statusOf(v2id)) !== 'paid');
+  await refused('CinetPay : notification au mauvais jeton refusée', cp('notify', { merchant_transaction_id: st.id, notify_token: 'faux', transaction_id: 'x' }), 'forbidden');
+  check('CinetPay : toujours pas payé après une fausse notification', (await statusOf(v2id)) !== 'paid');
+  const back1 = await gateway(st.url, 'ok');
+  check('CinetPay : le client revient sur le site', back1 === `http://localhost:5176/?cinetpay=${st.id}`, back1);
+  check('CinetPay : notification acceptée', fake.notices.at(-1)?.status === 200, JSON.stringify(fake.notices.at(-1)));
+  const done1 = await cp('check', { id: st.id });
+  const payCount = async (oid) => (await s.admin.query('select count(*)::int n from payments where order_id = $1', [oid])).rows[0].n;
+  check('CinetPay : entrées payées, une seule fois', done1.status === 'paid' && done1.code === v2o.code && (await statusOf(v2id)) === 'paid' && (await payCount(v2id)) === 1, JSON.stringify(done1));
+  check('CinetPay : le jeton de notification ne sort pas', !('notify' in done1));
+  await s.mailer.flush();
+  check('CinetPay : reçu des entrées envoyé', sink.mails.some((m) => m.to === 'cinet@example.com' && m.raw.includes(v2o.code)));
+  const qty = (await s.admin.query('select sum(qty)::int n from order_entries where order_id = $1', [v2id])).rows[0].n;
+  const vt = await ticketsOf(v2id);
+  check(`entrées payées : ${qty} billets, un par personne`, vt.length === qty && vt.every((t) => t.kind === 'visitor' && t.day >= 1), JSON.stringify(vt));
+  check('billets : codes uniques et non devinables', new Set(vt.map((t) => t.code)).size === vt.length && vt.every((t) => /^SARA-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(t.code)));
+  const vPdf = pdfOf('cinet@example.com', v2o.code);
+  check('billets : PDF joint au mail, une page par billet', vPdf?.pdf && vPdf.pages === qty, JSON.stringify(vPdf));
+  check('billets : mêmes codes si le mail repart', JSON.stringify((await s.admin.query('select code from issue_tickets($1)', [v2id])).rows.map((r) => r.code)) === JSON.stringify(vt.map((t) => t.code)));
+  // contrôle à l'entrée (dates du salon non fixées : tous les jours acceptés)
+  cookie = gateCookie;
+  await s.admin.query('update settings set start_date = null');
+  const first = await admin('scan', { code: vt[0].code });
+  check('contrôle : premier passage accepté', first.result === 'ok' && first.order === v2o.code && first.stats.today >= 1, JSON.stringify(first));
+  const again2 = await admin('scan', { code: vt[0].code.toLowerCase().replace(/-/g, '') });
+  check('contrôle : second passage refusé, même saisi sans tirets', again2.result === 'used' && again2.usedBy === 'Superadmin' && again2.usedAt, JSON.stringify(again2));
+  check('contrôle : code inventé inconnu', (await admin('scan', { code: 'SARA-0000-0000-0000' })).result === 'unknown' && (await admin('scan', { code: 'n’importe quoi' })).result === 'unknown');
+  check('contrôle : annulation d’un passage par le superadmin', (await admin('unscan', { code: vt[0].code })).stats && (await admin('scan', { code: vt[0].code })).result === 'ok');
+  await s.admin.query(`update settings set start_date = (now() at time zone 'Africa/Abidjan')::date - (select day from tickets where code = $1) - 1`, [vt[1].code]);
+  const wd = await admin('scan', { code: vt[1].code });
+  check('contrôle : billet d’un autre jour refusé', wd.result === 'wrong_day' && wd.today === wd.day + 2, JSON.stringify(wd));
+  await s.admin.query('update settings set start_date = null');
+  {
+    const en = await admin('entries', { q: v2o.code });
+    check('contrôle : passages listés dans l’espace admin', en.passages.some((t) => t.code === vt[0].code && t.usedBy === 'Superadmin' && t.order === v2o.code) && en.visitorsIn >= 1, JSON.stringify(en.passages[0]));
+    check('contrôle : billet retrouvé par la réservation', en.found?.length === vt.length && en.found.some((t) => t.code === vt[1].code && !t.usedAt));
+    check('contrôle : billets visiteurs comptés par jour', en.days.some((d) => d.issued >= 1));
+    const link = await admin('appLink');
+    check('appli de contrôle : lien et QR code', link.url === `${SPACE}/controle.html` && link.qr.startsWith('data:image/png;base64,'));
+    // pages servies par Vite (non lancé ici) : on vérifie les fichiers de l'appli
+    const { readFileSync, existsSync } = await import('node:fs');
+    const pub = new URL('../admin/public/', import.meta.url);
+    const mf = JSON.parse(readFileSync(new URL('controle.webmanifest', pub), 'utf8'));
+    check('appli de contrôle : installable (manifeste, icônes, service worker)', mf.start_url === '/controle.html' && mf.icons.every((i) => existsSync(new URL(`.${i.src}`, pub))) && existsSync(new URL('controle-sw.js', pub)));
+  }
+  check('contrôle : réservé à l’équipe connectée', (await fetch(`${SPACE}/api/scan`, { method: 'POST', headers: { Origin: SPACE }, body: JSON.stringify({ code: vt[1].code }) })).status === 401);
+  await refused('CinetPay : commande déjà payée', cp('start', { session: v2, order: v2id, method: 'wave' }), 'already_paid');
+  const [v3, v3id] = [uuid(), uuid()];
+  await order(v3, [], [{ day: 1, type: 'adulte', qty: 1 }], amount2 / 2, v3id);
+  const st3 = await cp('start', { session: v3, order: v3id, method: 'card' });
+  check('CinetPay : carte, CinetPay propose ses moyens', !('payment_method' in fake.payments.get(st3.id).body));
+  check('CinetPay : paiement refusé, retour sur le site', (await gateway(st3.url, 'ko')) === `http://localhost:5176/?cinetpay=${st3.id}`);
+  check('CinetPay : refus enregistré, commande non payée', (await cp('check', { id: st3.id })).status === 'failed' && (await statusOf(v3id)) !== 'paid' && (await payCount(v3id)) === 0);
+  check('billets : aucun pour une commande non payée', (await s.admin.query('select count(*)::int n from issue_tickets($1)', [v3id])).rows[0].n === 0);
+  await refused('CinetPay : référence inventée refusée', cp('check', { id: 'SARA' + '0'.repeat(20) }), 'order_not_found');
+  // chaque moyen du site ouvre la page CinetPay ; un moyen refusé par CinetPay ne bloque pas le paiement
+  const ops = { orange: 'OM_CI', wave: undefined, mtn: 'MTN_CI', moov: 'MOOV_CI', card: undefined };
+  for (const [m, code] of Object.entries(ops)) {
+    const [vs, vid] = [uuid(), uuid()];
+    await order(vs, [], [{ day: 1, type: 'adulte', qty: 1 }], amount2 / 2, vid);
+    const t = await cp('start', { session: vs, order: vid, method: m });
+    const sentM = fake.payments.get(t.id)?.body;
+    const want = code; // Wave et carte : page CinetPay avec tous les moyens
+    check(`CinetPay : ${m} ouvre la page de paiement`, t.url?.startsWith(fake.url) && sentM?.payment_method === want, JSON.stringify(sentM?.payment_method));
+    if (m === 'mtn') {
+      fake.set(t.id, 'SUCCESS'); // payé chez CinetPay, mais ni notification ni retour sur le site
+      check('CinetPay : paiement sans retour du client, rattrapé par la vérification', (await cp('check', { id: t.id })).status === 'paid' && (await statusOf(vid)) === 'paid');
+    }
+  }
+  // exposants : Mobile Money PI-SPI, jamais CinetPay
+  const ex = (await s.admin.query('select id, pay_token from orders where code = $1', [direct.code])).rows[0];
+  await refused('CinetPay : refusé aux exposants', cp('start', { token: ex.pay_token, amount: 5000 }), 'payment_unavailable');
+  check('CinetPay : aucun paiement d’exposant créé', (await s.admin.query(`select count(*)::int n from cinet_payments where kind = 'stand'`)).rows[0].n === 0);
+  check('CinetPay : annoncé pour les visiteurs seulement', (await cp('config')).exhibitors === false);
+  // sans compte CinetPay : entrées en mode test, exposants sans paiement en ligne
+  const sim = createPaymentHandler({ rpc: s.service, cinetpay: null, siteUrl: '' });
+  const [v4, v4id] = [uuid(), uuid()];
+  await order(v4, [], [{ day: 1, type: 'adulte', qty: 1 }], amount2 / 2, v4id);
+  check('sans CinetPay : entrées payées en mode test', (await sim('start', { session: v4, order: v4id, method: 'wave' })).done === true && (await statusOf(v4id)) === 'paid');
+  check('sans CinetPay : rien à configurer côté site', (await sim('config')).enabled === false);
+
+  // un visiteur ne lit ni n'écrit aucune table, et n'appelle pas les fonctions internes
+  const tables = (await s.admin.query(`select tablename t from pg_tables where schemaname = 'public'`)).rows;
+  // cas réel Supabase : des droits peuvent être donnés par défaut, la sécurité par ligne doit suffire
+  await s.admin.query('grant select, insert, update, delete on all tables in schema public to anon');
+  let leaks = 0;
+  for (const { t } of tables) leaks += (await s.anon.query(`select 1 from public.${t}`)).rowCount + (await s.anon.query(`delete from public.${t}`)).rowCount;
+  check(`aucune des ${tables.length} tables n’est lisible ou modifiable`, leaks === 0);
+  for (const f of ['set_order_status', 'direct_sale', 'block_stand', 'set_catalog', 'hold_json', 'add_payment', 'set_refund', 'release_expired', 'queue_mails', 'notify', 'cinet_open', 'cinet_settle', 'cinet_state', 'cinet_attach', 'issue_tickets', 'scan_ticket', 'unscan_ticket', 'scan_stats']) check(`fonction interne refusée : ${f}`, /permission denied/.test(await err(s.rpc(f, { p_order: id, p_session: b }))));
+} catch (e) {
+  console.error(e);
+  failures++;
+} finally {
+  sink.stop();
+  await fake.close();
+  space.closeAllConnections();
+  space.close();
+  await s.stop();
+}
+console.log(failures ? `\n${failures} vérification(s) en échec` : '\nTout est bon');
+process.exit(failures ? 1 : 0);

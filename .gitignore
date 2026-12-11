@@ -1,0 +1,13 @@
+node_modules
+dist
+.env
+
+.env.local
+dist-admin
+# fichiers de travail, trop lourds ou sans utilité en ligne
+livrables
+*.mp4
+A.01 Plan*.pdf
+ress_sara_gallery
+.env.*.local
+.claude

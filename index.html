@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="Réservez vos entrées et votre stand au SARA 2027 sur le plan 3D du Parc des Expositions d’Abidjan." />
+    <title>SARA 2027 · Billetterie 3D</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 18Q8 10 16 1Q24 10 16 18' fill='%23f40002'/%3E%3Cpath d='M15 19Q4 18 2 7Q13 8 15 19' fill='%23febf00'/%3E%3Cpath d='M17 19Q28 18 30 7Q19 8 17 19' fill='%23bc0182'/%3E%3Cpath d='M16 18Q13 25 17 31' stroke='%2358a942' stroke-width='3' fill='none'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <a href="#plan2d" id="skip-2d" class="skip-link">Choisir sans le plan 3D</a>
+    <canvas id="scene" aria-label="Plan 3D du Parc des Expositions d’Abidjan pendant le SARA"></canvas>
+    <div id="tags" role="group" aria-label="Secteurs du salon"></div>
+    <canvas id="fx2d" aria-hidden="true"></canvas>
+
+    <div id="loader">
+      <div class="loader-inner">
+        <div class="logo" data-logo></div>
+        <div class="loader-bar"><span id="loader-bar"></span></div>
+        <p id="loader-text">Ouverture du salon…</p>
+      </div>
+    </div>
+
+    <header id="topbar" class="ui">
+      <div class="brand">
+        <div class="logo" data-logo></div>
+        <div class="event"><strong id="ev-place"></strong><span id="ev-dates"></span></div>
+      </div>
+      <div class="top-actions">
+        <button id="plan2d-btn" class="btn-ghost" aria-haspopup="dialog">Plan 2D</button>
+        <button id="mute-btn" class="icon-btn" aria-pressed="false" aria-label="Couper le son">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" /><path id="mute-waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" /></svg>
+        </button>
+        <button id="cart-btn" class="cart-btn" aria-label="Ouvrir ma réservation"><span>Réservation</span><b id="cart-count">0</b></button>
+      </div>
+    </header>
+
+    <!-- Panneau unique : choix (visiter / exposer), qui se transforme en fiche du stand -->
+    <aside id="panel" class="panel ui" data-view="home">
+      <div id="home-view">
+        <div class="tabs" role="tablist" aria-label="Que souhaitez-vous faire ?">
+          <button role="tab" id="tab-visit" aria-controls="pane-visit" aria-selected="true">Visiter</button>
+          <button role="tab" id="tab-expo" aria-controls="pane-expo" aria-selected="false" tabindex="-1">Exposer</button>
+        </div>
+
+        <div id="pane-visit" role="tabpanel" aria-labelledby="tab-visit">
+          <div class="days-head"><h2 id="day-title">Jours de visite</h2><button type="button" id="days-all" class="link-btn">Tous les jours</button></div>
+          <div id="days" role="group" aria-labelledby="day-title" aria-describedby="days-hint"></div>
+          <p id="days-hint" class="tip" aria-live="polite">Un ou plusieurs jours : les entrées valent pour chacun.</p>
+          <div id="steppers"></div>
+          <button id="entries-add" class="btn-primary" disabled>Choisissez vos entrées</button>
+          <section id="walk" class="walk" aria-labelledby="walk-title">
+            <h2 id="walk-title" class="more">Se promener dans le salon</h2>
+            <p class="tip more">Choisissez un lieu, puis <span data-verb>cliquez</span> au sol pour avancer, comme dans une visite guidée.</p>
+            <div id="places" class="chips more"></div>
+          </section>
+        </div>
+
+        <div id="pane-expo" role="tabpanel" aria-labelledby="tab-expo" hidden>
+          <h2 id="spaces-title">Espaces d’exposition</h2>
+          <ul id="spaces" aria-labelledby="spaces-title"></ul>
+          <h2 id="area-title" class="more">Surface</h2>
+          <div id="areas" class="chips more" role="group" aria-labelledby="area-title"></div>
+          <button id="best-btn" class="btn-primary">Meilleur emplacement</button>
+          <p class="tip"><span data-verb>Cliquez</span> un stand du plan pour le visiter et le réserver.</p>
+          <div class="legend more"><span><i class="chip mine"></i>Votre choix</span><span><i class="chip held"></i>En cours</span><span><i class="chip sold"></i>Réservé</span></div>
+        </div>
+        <p id="provisional" class="note">Tarifs provisoires</p>
+        <button type="button" id="route-change" class="link-btn">Changer de profil</button>
+      </div>
+
+      <div id="stand-view" hidden>
+        <div class="stand-head">
+          <span id="sc-cat" class="cat-pill"></span>
+          <button id="sc-close" class="icon-btn" aria-label="Effacer la sélection">✕</button>
+        </div>
+        <div class="stand-id"><strong id="sc-id"></strong><span id="sc-area"></span></div>
+        <p id="sc-sector"></p>
+        <p id="sc-more" class="note"></p>
+        <div class="stand-price"><strong id="sc-price"></strong><small id="sc-unit"></small></div>
+        <button id="sc-add" class="btn-primary">Réserver</button>
+        <div class="row-btns"><button id="sc-tour" class="btn-ghost">Tour 360°</button><button id="sc-back" class="btn-ghost">Plan général</button></div>
+      </div>
+    </aside>
+
+    <div id="hud" class="ui hidden">
+      <span id="hud-hint">Glissez pour regarder autour</span>
+      <button id="hud-back" class="btn-ghost">Plan général</button>
+    </div>
+
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+
+    <aside id="cart-drawer" class="panel hidden" role="dialog" aria-labelledby="drawer-title">
+      <div class="drawer-head">
+        <h2 id="drawer-title">Votre réservation</h2>
+        <button id="cart-close" class="icon-btn" aria-label="Fermer ma réservation">✕</button>
+      </div>
+      <div id="hold" class="hold" hidden>
+        <span>Emplacements gardés pour vous</span><b id="hold-time">10:00</b>
+        <button id="hold-extend" class="link-btn" hidden>+ 5 min</button>
+        <span id="hold-sr" class="sr-only" aria-live="polite"></span>
+      </div>
+      <ul id="cart-list"></ul>
+      <p id="cart-empty">Rien pour l’instant. Ajoutez des entrées ou choisissez un stand sur le plan.</p>
+      <div class="cart-total"><span>Montant estimé</span><strong id="cart-total"></strong></div>
+      <form id="buyer-form" novalidate hidden>
+        <div id="form-errors" class="form-errors" tabindex="-1" hidden></div>
+        <div class="field-row">
+          <div class="field"><label for="f-first">Prénom</label><input id="f-first" autocomplete="given-name" maxlength="50" /><small class="err" id="e-first"></small></div>
+          <div class="field"><label for="f-last">Nom</label><input id="f-last" autocomplete="family-name" maxlength="50" /><small class="err" id="e-last"></small></div>
+        </div>
+        <div class="field" id="w-company"><label for="f-company">Entreprise ou exploitation</label><input id="f-company" autocomplete="organization" maxlength="80" /><small class="err" id="e-company"></small></div>
+        <div class="field" id="w-species"><label for="f-species">Animaux présentés</label><select id="f-species"></select><small class="err" id="e-species"></small></div>
+        <div class="field"><label for="f-email">E-mail</label><input id="f-email" type="email" inputmode="email" autocomplete="email" /><small class="err" id="e-email"></small></div>
+        <div class="field"><label for="f-tel">Téléphone</label><input id="f-tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="07 07 12 34 56" /><small class="err" id="e-tel"></small></div>
+        <button id="cart-checkout" type="submit" class="btn-primary">Réserver maintenant</button>
+        <p class="note" id="demo-note">Démonstration sans serveur : rien n’est envoyé.</p>
+      </form>
+    </aside>
+
+    <dialog id="plan2d" class="panel" aria-labelledby="plan2d-title">
+      <div class="drawer-head">
+        <h2 id="plan2d-title">Plan 2D des stands</h2>
+        <button id="plan2d-close" class="icon-btn" aria-label="Fermer le plan 2D">✕</button>
+      </div>
+      <div class="plan-tools">
+        <div class="field"><label for="p-sector">Secteur</label><select id="p-sector"></select></div>
+        <div class="field"><label for="p-search">Numéro</label><input id="p-search" placeholder="H-123" autocomplete="off" /></div>
+      </div>
+      <div id="p-map" aria-hidden="true"></div>
+      <h3 id="p-count"></h3>
+      <ul id="p-list"></ul>
+      <div id="p-choice" aria-live="polite" hidden></div>
+    </dialog>
+
+    <dialog id="route" class="panel" aria-labelledby="route-title" aria-describedby="route-lead">
+      <div class="logo" data-logo></div>
+      <h2 id="route-title">Bienvenue au SARA 2027</h2>
+      <p id="route-lead">Vous venez au salon en tant que :</p>
+      <div class="route-ctas">
+        <button type="button" class="cta cta-expo" data-route="expo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 5 4h14l2 6M4 10h16v10H4zM9 20v-5h6v5" /></svg>
+          <span><strong>Exposant</strong><small>Réserver un stand</small></span>
+        </button>
+        <button type="button" class="cta cta-visit" data-route="visit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM14 7v10" /></svg>
+          <span><strong>Visiteur</strong><small>Entrées et visite du salon</small></span>
+        </button>
+      </div>
+    </dialog>
+
+    <dialog id="pay" class="panel" aria-labelledby="pay-title">
+      <div class="drawer-head">
+        <h2 id="pay-title">Paiement</h2>
+        <button id="pay-close" class="icon-btn" aria-label="Fermer le paiement">✕</button>
+      </div>
+      <p class="pay-amount"><span>Montant à payer</span><strong id="pay-total"></strong></p>
+      <fieldset id="pay-methods">
+        <legend>Choisissez votre moyen de paiement</legend>
+        <label class="pay-opt"><input type="radio" name="pay" value="orange" /><i style="--brand:#ff7900">OM</i><span>Orange Money</span></label>
+        <label class="pay-opt"><input type="radio" name="pay" value="wave" /><i style="--brand:#1dc8ff">W</i><span>Wave</span></label>
+        <label class="pay-opt"><input type="radio" name="pay" value="mtn" /><i style="--brand:#ffcc00;--ink:#1f2b1b">MTN</i><span>MTN MoMo</span></label>
+        <label class="pay-opt"><input type="radio" name="pay" value="moov" /><i style="--brand:#0066b3">Moov</i><span>Moov Money</span></label>
+        <label class="pay-opt"><input type="radio" name="pay" value="card" /><i style="--brand:#3b4a37"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 10h18M6 15h4" /></svg></i><span>Carte bancaire</span></label>
+      </fieldset>
+      <p class="err" id="pay-error" role="alert"></p>
+      <button id="pay-go" class="btn-pay" disabled>PAYER</button>
+      <p class="note" id="pay-note">Paiement de démonstration : aucun montant n’est débité.</p>
+    </dialog>
+
+    <dialog id="checkout" class="panel" aria-labelledby="checkout-title">
+      <h2 id="checkout-title"></h2>
+      <p id="checkout-info"></p>
+      <div id="tickets"></div>
+      <button id="checkout-close" class="btn-primary">Retour au salon</button>
+    </dialog>
+
+    <div id="cursor-ring" data-state="default" aria-hidden="true">
+      <svg viewBox="0 0 34 34"><path d="M2 32V17A15 15 0 0 1 17 2H32V17A15 15 0 0 1 17 32Z" /></svg>
+      <span id="cursor-label"></span>
+    </div>
+    <div id="cursor-dot" aria-hidden="true"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

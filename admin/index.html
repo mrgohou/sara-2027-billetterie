@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Espace admin · SARA 2027</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f2b1b'/%3E%3Cpath d='M16 21Q8 13 16 4Q24 13 16 21' fill='%23febf00'/%3E%3Cpath d='M16 20Q14 25 16 29' stroke='%2368bc02' stroke-width='3' fill='none'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Aller au contenu</a>
+    <main id="gate" hidden>
+      <form id="gate-form" class="card" data-action="login">
+        <div class="logo" data-logo></div>
+        <h1 id="gate-title">Espace admin</h1>
+        <p id="gate-text">Réservations, emplacements et équipe du SARA 2027.</p>
+        <label data-for="login">Identifiant <input name="id" autocomplete="username" autocapitalize="none" spellcheck="false" /></label>
+        <label data-for="login">Mot de passe <input name="password" type="password" autocomplete="current-password" /></label>
+        <label data-for="change">Mot de passe provisoire <input name="current" type="password" autocomplete="current-password" /></label>
+        <label data-for="change">Nouveau mot de passe <input name="next" type="password" autocomplete="new-password" minlength="10" /><small>Au moins 10 caractères. Vous seul le connaîtrez.</small></label>
+        <p class="error" role="alert"></p>
+        <p class="ok" role="status"></p>
+        <button class="primary"></button>
+        <button type="button" id="forgot" class="plain" data-for="login">Mot de passe oublié ?</button>
+      </form>
+    </main>
+
+    <div id="app" hidden>
+      <aside class="rail">
+        <div class="logo" data-logo></div>
+        <nav id="nav" aria-label="Espace admin"></nav>
+        <a id="site-link" class="rail-link" href="http://localhost:5176" target="_blank" rel="noopener">Voir le site ↗</a>
+      </aside>
+
+      <div class="main">
+        <header class="top">
+          <div class="title">
+            <h1 id="page-title">Tableau de bord</h1>
+            <p id="sync" role="status"></p>
+          </div>
+          <button id="bell" class="icon-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="notif-panel" aria-label="Alertes">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8a2.5 2.5 0 0 0 2.4 2Zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z" /></svg>
+            <b id="bell-count" hidden></b>
+          </button>
+          <div id="who"></div>
+          <button id="logout" class="ghost">Se déconnecter</button>
+        </header>
+        <section id="notif-panel" class="panel" role="dialog" aria-label="Alertes" hidden></section>
+        <p id="banner" role="status" hidden></p>
+
+        <div id="content" tabindex="-1">
+          <section id="dash" aria-busy="true"></section>
+
+          <section id="orders" class="split" hidden>
+            <div>
+              <div class="filterbar">
+                <div class="fb-top">
+                  <div id="order-kind" class="segmented" role="group" aria-label="Type de réservation"></div>
+                  <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><input id="order-search" type="search" placeholder="Nom, référence, emplacement" aria-label="Chercher une réservation" /></label>
+                </div>
+                <div id="order-filter" class="fgroups"></div>
+              </div>
+              <ul id="order-list" class="rows"></ul>
+            </div>
+            <aside id="order-detail" class="card" aria-label="Réservation choisie"></aside>
+          </section>
+
+          <section id="refunds" hidden></section>
+
+          <section id="stands" class="split" hidden>
+            <div>
+              <div class="filterbar">
+                <div class="fb-top">
+                  <div id="stand-filter" class="segmented" role="group" aria-label="État des emplacements"></div>
+                  <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><input id="stand-search" type="search" placeholder="Numéro, par exemple H-123" aria-label="Chercher un emplacement" /></label>
+                </div>
+                <div class="fgroups"><div class="fgroup"><span class="flabel">Espace</span><div id="stand-space" class="chips" role="group" aria-label="Espace"></div></div></div>
+              </div>
+              <div id="stand-list"></div>
+            </div>
+            <aside id="stand-detail" class="card" aria-label="Emplacement choisi"></aside>
+          </section>
+
+          <section id="team" hidden></section>
+          <section id="direct" hidden></section>
+          <section id="passages" hidden></section>
+          <section id="billets" hidden></section>
+          <section id="appli" hidden></section>
+          <section id="settings" hidden></section>
+        </div>
+      </div>
+    </div>
+    <div id="tip" role="tooltip" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="/admin.js"></script>
+  </body>
+</html>
