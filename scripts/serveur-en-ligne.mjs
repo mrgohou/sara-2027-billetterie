@@ -87,7 +87,8 @@ export async function startOnline(env = process.env) {
   const local = /@(localhost|127\.0\.0\.1)[:/]/.test(dbUrl);
   // Supabase exige le chiffrement ; son certificat n'est pas signé par une autorité connue de Node
   const ssl = env.DATABASE_SSL === 'off' || local ? false : env.DATABASE_CA ? { ca: env.DATABASE_CA } : { rejectUnauthorized: false };
-  const db = new pg.Pool({ connectionString: dbUrl, ssl, max: Number(env.DATABASE_POOL ?? 15) });
+  // le « Session pooler » gratuit de Supabase accepte 15 connexions
+  const db = new pg.Pool({ connectionString: dbUrl, ssl, max: Number(env.DATABASE_POOL ?? 10) });
   db.on('error', (e) => console.error('Base :', e.message));
 
   // premier démarrage : le superadmin n'existe pas encore, son mot de passe doit être donné
