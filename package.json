@@ -14,7 +14,8 @@
     "test:serveur": "node scripts/test-serveur.mjs",
     "build:admin": "vite build --config vite.admin.config.js",
     "en-ligne": "node scripts/serveur-en-ligne.mjs",
-    "test:en-ligne": "node scripts/test-en-ligne.mjs"
+    "test:en-ligne": "node scripts/test-en-ligne.mjs",
+    "test:braille": "node scripts/test-braille.mjs"
   },
   "dependencies": {
     "@fontsource/dosis": "^5.2.0",
