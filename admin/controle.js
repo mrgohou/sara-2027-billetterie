@@ -124,8 +124,8 @@ function stats(s) {
 const ticketLabel = (t) => `Entrée ${(TICKETS.find((x) => x.id === t?.type)?.label ?? t?.type ?? '').toLowerCase()}`;
 const time = (d) => new Date(d).toLocaleTimeString('fr-FR', { timeZone: 'Africa/Abidjan', hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
 const date = (d) => new Date(d).toLocaleDateString('fr-FR', { timeZone: 'Africa/Abidjan', day: 'numeric', month: 'long', year: 'numeric' });
-const STATUS = { paid: 'soldée', withdrawn: 'annulée par le client', cancelled: 'annulée', expired: 'expirée', confirmed: 'confirmée, pas encore soldée', new: 'pas encore payée', contacted: 'pas encore payée' };
-const RESULT = { ok: 'accepté', seen: 'déjà passé', used: 'refusé : déjà utilisé', not_checked: 'refusé : pas contrôlé à l’entrée', expired: 'refusé : expiré', not_yet: 'refusé : pas valable ce jour', void: 'refusé : annulé', replaced: 'refusé : badge désactivé', unknown: 'inconnu', cancelled: 'passage annulé' };
+const STATUS = { paid: 'soldée', deposit: 'acompte versé, pas encore soldée', withdrawn: 'annulée par le client', cancelled: 'annulée', expired: 'expirée', confirmed: 'confirmée, pas encore soldée', new: 'pas encore payée', contacted: 'pas encore payée' };
+const RESULT = { ok: 'accepté', seen: 'déjà passé', used: 'refusé : déjà utilisé', not_checked: 'refusé : pas contrôlé à l’entrée', expired: 'refusé : expiré', not_yet: 'refusé : pas valable ce jour', void: 'refusé : annulé', replaced: 'refusé : badge désactivé', unpaid: 'refusé : réservation non soldée', unknown: 'inconnu', cancelled: 'passage annulé' };
 
 function idle() {
   const box = $('result');
@@ -178,7 +178,7 @@ function render(r) {
   if (r.member) {
     const m = r.member;
     html += `<div class="r-who">${m.photo ? `<img class="r-photo" src="${esc(m.photo)}" alt="Photo de ${esc(`${m.first} ${m.last}`)}" />` : ''}
-      <div><p class="r-name">${esc(m.first)} ${esc(m.last.toUpperCase())}</p><p>${esc(m.role)}</p><p class="r-company">${esc(o?.company ?? '')}</p></div></div>`;
+      <div><p class="r-name">${esc(m.first)} ${esc(m.last.toUpperCase())}</p><p>${esc(m.role)}</p>${m.phone ? `<p>${esc(m.phone)}</p>` : ''}<p class="r-company">${esc(o?.company ?? '')}</p></div></div>`;
   }
   const info = document.createElement('div');
   info.className = 'r-info';

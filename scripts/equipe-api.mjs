@@ -98,7 +98,7 @@ export function equipeApi(db, mailer) {
       let body = '';
       for await (const chunk of req) {
         body += chunk;
-        if (body.length > 1500000) throw new Refus('Demande trop longue : réduisez le nombre de photos.');
+        if (body.length > 3000000) throw new Refus('Demande trop longue : réduisez le nombre de photos.');
       }
       // en ligne, l'hébergeur ajoute l'adresse réelle en dernier : les précédentes peuvent venir du navigateur
       const ip = String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim() || req.socket.remoteAddress;

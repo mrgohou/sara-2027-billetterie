@@ -799,6 +799,7 @@ async function controle(browser) {
     check('Entrée : « BADGE RECONNU », vert', await until(() => document.getElementById('result').classList.contains('ok') && /BADGE RECONNU/.test(document.querySelector('#result .verdict').textContent)));
     check('Entrée : photo du membre', await page.evaluate(() => document.querySelector('#result img.r-photo')?.src.startsWith('data:image/jpeg')));
     check('Entrée : QR redessiné', await page.evaluate(() => { const c = document.querySelector('#result canvas.r-qr'); return !!c && c.width > 0; }));
+    check('Entrée : téléphone du membre', await page.evaluate(() => /\+2250707000003/.test(document.querySelector('#result .r-who')?.textContent ?? '')));
     check('Entrée : membre et entreprise', await page.evaluate(() => /Awa/.test(document.getElementById('result').textContent) && /Agro Plus/.test(document.getElementById('result').textContent)));
     await page.screenshot({ path: path.join(OUT, '62-entree-badge.png'), fullPage: true });
 

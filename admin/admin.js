@@ -1511,7 +1511,7 @@ function buildControl(tab, el) {
 }
 
 // ---------- parcours d'un billet ou d'un badge ----------
-const RESULT_LABEL = { ok: 'Accepté', seen: 'Déjà passé', used: 'Déjà utilisé', not_checked: 'Pas contrôlé à l’entrée', expired: 'Expiré', not_yet: 'Pas valable ce jour', void: 'Annulé', replaced: 'Badge désactivé', unknown: 'Inconnu' };
+const RESULT_LABEL = { ok: 'Accepté', seen: 'Déjà passé', used: 'Déjà utilisé', not_checked: 'Pas contrôlé à l’entrée', expired: 'Expiré', not_yet: 'Pas valable ce jour', void: 'Annulé', replaced: 'Badge désactivé', unpaid: 'Non soldée', unknown: 'Inconnu' };
 const RESULT_TONE = { ok: 'green', seen: 'orange' };
 let journeyTimer = 0;
 let journeyQ = '';

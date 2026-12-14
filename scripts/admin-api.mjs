@@ -312,7 +312,7 @@ export function adminApi(db, mailer, origin) {
       await db.query('update orders set extra_badges = $2 where id = $1', [id, n]);
       return { quota: (await db.query('select team_quota($1) q', [id])).rows[0].q };
     },
-    /** Exposant sans badge lisible : recherche par entreprise, n° de réservation ou nom d'un membre. */
+    /** Exposant sans badge lisible : recherche par entreprise, n° de réservation ou nom d'un membre (réservations soldées). */
     async searchBadges({ q }) {
       const query = String(q ?? '').trim().slice(0, 60);
       need(query.length >= 2, 'Tapez au moins 2 caractères.');
@@ -321,9 +321,9 @@ export function adminApi(db, mailer, origin) {
           json_agg(json_build_object('id', m.id, 'first', m.first_name, 'last', m.last_name, 'role', m.role,
             'photo', 'data:image/jpeg;base64,' || translate(encode(m.photo, 'base64'), E'\n', '')) order by m.last_name, m.first_name) members
         from orders o join team_members m on m.order_id = o.id and m.replaced_at is null
-        where o.code ilike '%' || $1 || '%' or coalesce(o.company, '') ilike '%' || $1 || '%'
+        where o.status = 'paid' and (o.code ilike '%' || $1 || '%' or coalesce(o.company, '') ilike '%' || $1 || '%'
           or exists (select 1 from team_members x where x.order_id = o.id and x.replaced_at is null
-            and (x.first_name || ' ' || x.last_name || ' ' || x.last_name || ' ' || x.first_name) ilike '%' || $1 || '%')
+            and (x.first_name || ' ' || x.last_name || ' ' || x.last_name || ' ' || x.first_name) ilike '%' || $1 || '%'))
         group by o.id order by o.company nulls last, o.code limit 10`, [query]);
       return rows;
     },
