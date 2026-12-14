@@ -19,6 +19,8 @@ export async function migrate(db, { superPassword } = {}) {
   end $$`);
   await db.query('create table if not exists public.local_migrations (name text primary key)');
   await db.query('alter table public.local_migrations enable row level security');
+  // sur Supabase, les nouvelles tables sont ouvertes au site par défaut : celle-ci reste fermée
+  await db.query('revoke all on public.local_migrations from anon, authenticated');
   const done = (await db.query('select name from public.local_migrations')).rows.map((r) => r.name);
   const applied = [];
   for (const f of fs.readdirSync(path.join(DB, 'migrations')).sort()) {
