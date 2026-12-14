@@ -545,7 +545,7 @@ async function admin(browser) {
   };
   try {
     await reserve('Moussa', 'Traoré', 'Élevage du Nord', ['ME-20']);
-    await reserve('Awa', 'Koné', 'Ferme de démonstration', ['H-120', 'H-122'], [{ day: 3, type: 'adulte', qty: 2 }]);
+    await reserve('Awa', 'Koné', 'Ferme de démonstration', ['H-120', 'H-122']);
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));

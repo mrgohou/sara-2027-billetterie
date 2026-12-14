@@ -51,8 +51,10 @@ try {
   const x2 = await s.rpc('extend_hold', { p_session: a });
   check('+ 5 min, une seule fois', x1.seconds > 890 && x2.seconds <= x1.seconds && x2.extended);
 
-  const total = (await price('H-120')) + (await price('ME-20')) + 2 * 1000 + 500;
-  const entries = [{ day: 3, type: 'adulte', qty: 2 }, { day: 3, type: 'enfant', qty: 1 }];
+  // une commande ne mélange plus stands et entrées : la réservation de stands n'a pas d'entrées
+  const total = (await price('H-120')) + (await price('ME-20'));
+  const entries = [];
+  await refused('commande mixte stands + entrées refusée', order(a, ['H-130'], [{ day: 1, type: 'adulte', qty: 1 }], (await price('H-130')) + 1000), 'mixed_order');
   await refused('prix modifié par le navigateur', order(a, ['H-120', 'ME-20'], entries, 1), 'price_changed');
   await refused('emplacement gardé par un autre', order(b, ['H-120'], [], await price('H-120')), 'hold_expired');
   await refused('entrées négatives', order(b, [], [{ day: 1, type: 'adulte', qty: -2 }], -2000), 'invalid_request');
@@ -91,7 +93,7 @@ try {
   check('superadmin : adminsara / sara2027', me.status === 200 && me.role === 'super' && !me.temporary);
   check('demande venue d’un autre site refusée', (await admin('data', {}, { Origin: 'http://localhost:5176' })).status === 403);
   let d = await admin('data');
-  check('la réservation arrive dans l’espace admin', d.orders.length === 1 && d.orders[0].status === 'new' && d.orders[0].stands.length === 2 && d.orders[0].entries.length === 2 && d.orders[0].phone === buyer.tel);
+  check('la réservation arrive dans l’espace admin', d.orders.length === 1 && d.orders[0].status === 'new' && d.orders[0].stands.length === 2 && d.orders[0].entries.length === 0 && d.orders[0].phone === buyer.tel);
   check('aucun mot de passe ne sort', !JSON.stringify(d).includes('sara2027') && !JSON.stringify(d.accounts).includes('password'));
   check('chaque emplacement porte son espace', d.stands.find((x) => x.id === 'ME-20').sector === 'betail' && d.stands.filter((x) => x.sector === 'engins').length === 24);
 
@@ -168,12 +170,13 @@ try {
   check('rien de plus à payer', (await admin('pay', { id, amount: 1, method: 'cheque' })).status === 400);
   const area = Number((await s.admin.query('select sum(s.area) a from order_stands os join stands s on s.id = os.stand_id where os.order_id = $1', [id])).rows[0].a);
   const all = await ticketsOf(id);
-  const badges = all.filter((t) => t.kind === 'exhibitor');
-  const entriesQty = (await s.admin.query('select coalesce(sum(qty), 0)::int n from order_entries where order_id = $1', [id])).rows[0].n;
-  const wanted = Math.min(10, 2 + Math.max(0, Math.ceil(area / 9) - 1));
-  check(`soldé : ${wanted} badges exposant pour ${area} m²`, badges.length === wanted && badges.every((t) => t.day === null) && all.length === wanted + entriesQty, JSON.stringify(all));
+  check(`soldé : plus de badge exposant anonyme pour ${area} m² (l'équipe se déclare par le formulaire)`, all.length === 0, JSON.stringify(all));
+  // les badges anonymes déjà émis restent valides : issue_tickets ne touche pas à ceux qui existent
+  await s.admin.query(`insert into tickets (code, order_id, kind, type, day, seq) values ('SARA-OLD0-OLD0-OLD0', $1, 'exhibitor', 'exposant', null, 99)`, [id]);
+  check('badge exposant déjà émis : conservé', (await s.admin.query('select code, kind from issue_tickets($1)', [id])).rows.some((t) => t.code === 'SARA-OLD0-OLD0-OLD0' && t.kind === 'exhibitor'));
+  await s.admin.query(`delete from tickets where code = 'SARA-OLD0-OLD0-OLD0'`);
   const badgePdf = pdfOf('awa@example.com', twice[0].code);
-  check('soldé : badges et entrées en PDF joints au mail du client, une page chacun', badgePdf?.pdf && badgePdf.pages === all.length, JSON.stringify(badgePdf));
+  check('soldé : aucun PDF de badge anonyme joint au mail du client', badgePdf === null, JSON.stringify(badgePdf));
   check('soldé : pas de billets dans les mails du superadmin', !sink.mails.some((m) => m.to === 'admin@example.com' && m.raw.includes(twice[0].code) && m.raw.includes('application/pdf')));
   check('acompte : aucun badge avant le solde', !sink.mails.some((m) => m.raw.includes(twice[0].code) && m.raw.includes('Reste à solder') && m.raw.includes('application/pdf')));
   // délai de déblocage dépassé
@@ -365,6 +368,47 @@ try {
   check('sans CinetPay : entrées payées en mode test', (await sim('start', { session: v4, order: v4id, method: 'wave' })).done === true && (await statusOf(v4id)) === 'paid');
   check('sans CinetPay : rien à configurer côté site', (await sim('config')).enabled === false);
 
+  // ---------- équipes et postes ----------
+  check('postes : entrée principale et 8 espaces', (await s.admin.query(`select count(*) filter (where kind = 'space')::int sp, count(*) filter (where id = 'main' and kind = 'main')::int mn from checkpoints`)).rows[0].sp === 8
+    && (await s.admin.query(`select 1 from checkpoints where id = 'main' and kind = 'main'`)).rowCount === 1);
+  check('postes : noms et ordre de départ', (await s.admin.query(`select string_agg(name, '|' order by position) n from checkpoints`)).rows[0].n
+    === 'Entrée principale|Hall International|Agrofournitures|Produits & Nature|Parc à bétail|Filières élevage|Expo Engins|SARA Village|SARA Market');
+  const stand9 = (await s.admin.query(`select id from stands where area <= 9 and order_id is null and not blocked and id not in (select stand_id from holds) limit 1`)).rows[0].id;
+  const [tm, tmid] = [uuid(), uuid()];
+  await hold(tm, [stand9]);
+  await order(tm, [stand9], [], await price(stand9), tmid);
+  const tok = (await s.admin.query('select team_token, extra_badges, team_at from orders where id = $1', [tmid])).rows[0];
+  check('team_token rempli, au moins 32 caractères', typeof tok.team_token === 'string' && tok.team_token.length >= 32 && tok.extra_badges === 0 && tok.team_at === null, JSON.stringify(tok));
+  check('team_token unique entre réservations', (await s.admin.query('select count(distinct team_token)::int d, count(team_token)::int n from orders')).rows.every((r) => r.d === r.n && r.n >= 2));
+  check('entrées seules : pas de team_token', (await s.admin.query('select team_token from orders where id = $1', [visitId])).rows[0].team_token === null);
+  check('team_quota : 2 pour 9 m² ou moins', (await s.admin.query('select team_quota($1) q', [tmid])).rows[0].q === 2);
+  await s.admin.query('update orders set extra_badges = 3 where id = $1', [tmid]);
+  check('team_quota : 2 + badges supplémentaires', (await s.admin.query('select team_quota($1) q', [tmid])).rows[0].q === 5);
+  check('team_quota : 0 sans stand', (await s.admin.query('select team_quota($1) q', [visitId])).rows[0].q === 0);
+  const code1 = (await s.admin.query('select badge_code() c')).rows[0].c;
+  check('badge_code : 16 caractères base32 sans I, O, 0, 1', /^[A-HJKMNP-Z2-9]{16}$/.test(code1) && code1 !== (await s.admin.query('select badge_code() c')).rows[0].c, code1);
+  const member = async (oid, code = null) => s.admin.query(
+    `insert into team_members (order_id, last_name, first_name, phone, role, photo, badge_code) values ($1, 'Kone', 'Ali', '+2250700000010', 'Éleveur', 'x'::bytea, coalesce($2, badge_code())) returning id`, [oid, code]);
+  const mem = (await member(tmid)).rows[0].id;
+  await s.admin.query(`insert into scans (checkpoint, member_id, result) values ('main', $1, 'ok')`, [mem]);
+  await s.admin.query(`update orders set status = 'cancelled' where id = $1`, [tmid]);
+  check('annulée : les membres de l’équipe disparaissent, leurs passages aussi', (await s.admin.query('select 1 from team_members where order_id = $1', [tmid])).rowCount === 0
+    && (await s.admin.query('select 1 from scans where member_id = $1', [mem])).rowCount === 0);
+  for (const st of ['withdrawn', 'expired']) {
+    await s.admin.query(`update orders set status = 'confirmed' where id = $1`, [tmid]);
+    await member(tmid);
+    await s.admin.query(`update orders set status = $2 where id = $1`, [tmid, st]);
+    check(`passage en « ${st} » : équipe effacée`, (await s.admin.query('select 1 from team_members where order_id = $1', [tmid])).rowCount === 0);
+  }
+  await s.admin.query(`update orders set status = 'confirmed' where id = $1`, [tmid]);
+  await member(tmid);
+  await s.admin.query('update orders set phone = phone where id = $1', [tmid]);
+  check('autre changement : équipe conservée', (await s.admin.query('select 1 from team_members where order_id = $1', [tmid])).rowCount === 1);
+  check('code de badge unique', (await member(tmid, 'ABCDEFGHJKLMNPQR')).rowCount === 1 && /unique/.test(await err(member(tmid, 'ABCDEFGHJKLMNPQR'))));
+  const dsale = await admin('directSale', { stands: ['EN-03'], buyer: { company: 'Agro Engins', last: 'Yao', email: 'yao2@example.com', tel: '+2250700000001' }, paid: false });
+  check('vente directe : team_token rempli', (await s.admin.query('select length(team_token) n from orders where code = $1', [dsale.code])).rows[0].n >= 32);
+  check('mail « badges » accepté', (await s.admin.query(`insert into mails (order_id, kind) values ($1, 'badges') returning id`, [tmid])).rowCount === 1);
+
   // un visiteur ne lit ni n'écrit aucune table, et n'appelle pas les fonctions internes
   const tables = (await s.admin.query(`select tablename t from pg_tables where schemaname = 'public'`)).rows;
   // cas réel Supabase : des droits peuvent être donnés par défaut, la sécurité par ligne doit suffire
@@ -372,6 +416,7 @@ try {
   let leaks = 0;
   for (const { t } of tables) leaks += (await s.anon.query(`select 1 from public.${t}`)).rowCount + (await s.anon.query(`delete from public.${t}`)).rowCount;
   check(`aucune des ${tables.length} tables n’est lisible ou modifiable`, leaks === 0);
+  for (const tb of ['scans', 'team_members', 'checkpoints']) check(`table fermée au site : ${tb}`, (await s.anon.query(`select 1 from public.${tb}`)).rowCount === 0 && (await s.anon.query(`delete from public.${tb}`)).rowCount === 0);
   for (const f of ['set_order_status', 'direct_sale', 'block_stand', 'set_catalog', 'hold_json', 'add_payment', 'set_refund', 'release_expired', 'queue_mails', 'notify', 'cinet_open', 'cinet_settle', 'cinet_state', 'cinet_attach', 'issue_tickets', 'scan_ticket', 'unscan_ticket', 'scan_stats']) check(`fonction interne refusée : ${f}`, /permission denied/.test(await err(s.rpc(f, { p_order: id, p_session: b }))));
 } catch (e) {
   console.error(e);
