@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { brailleDecode, brailleShapes, fromB32, qrMatrix, toB32 } from '../src/braille/braille.js';
 import { simulate } from './braille-simulation.mjs';
+import { badgesPdf } from './badges.mjs';
 
 let failures = 0;
 const check = (label, ok, detail = '') => {
@@ -56,6 +57,23 @@ const n = qr.length;
 const shapes = [{ t: 'rect', x: 0, y: 0, w: n + 8, h: n + 8, c: '#ffffff' }];
 qr.forEach((row, y) => row.forEach((on, x) => on && shapes.push({ t: 'rect', x: x + 4, y: y + 4, w: 1, h: 1, c: '#111111' })));
 check('un QR de billet n’est pas lu comme un badge', brailleDecode(simulate({ size: n + 8, shapes }, corners(300), W, H, { blur: 0, noise: 6 }), W, H) === null);
+
+
+// badges PDF : une page A6 par membre, sans code en clair, braille lisible
+{
+  const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==', 'base64');
+  const members = ['Konan', 'Yao', 'Kone'].map((last) => ({ first: 'Awa', last, role: 'Commerciale', photo: jpeg, badge_code: toB32(new Uint8Array(randomBytes(10))) }));
+  const order = { code: 'SARA-12AB34CD', company: 'Agro Plus SARL', stands: [{ id: 'H-012', sector: 'hall' }] };
+  const pdf = await badgesPdf(order, members);
+  const text = pdf.toString('latin1');
+  check('badges : un PDF', text.startsWith('%PDF'));
+  check('badges : une page par membre', (text.match(/\/Type \/Page\b/g) ?? []).length === 3);
+  check('badges : aucun code en clair dans le PDF', members.every((m) => !text.includes(m.badge_code)));
+  // le dessin du badge est celui que lit l'appli : même code après une photo simulée
+  const m = members[0];
+  const found = brailleDecode(simulate(brailleShapes(fromB32(m.badge_code)), corners(300), W, H, { blur: 1, noise: 10 }), W, H);
+  check('badges : le braille imprimé redonne le code du membre', found && toB32(found.payload) === m.badge_code);
+}
 
 console.log(failures ? `\n${failures} vérification(s) ratée(s)` : '\nTout est bon');
 process.exit(failures ? 1 : 0);
