@@ -320,7 +320,7 @@ Ces cas ne sont pas dans les tableaux de la conception, mais toucheront de vrais
 
 **Fichiers :**
 - Modifier : `src/main.js`, `src/ui/ui.js`, `index.html`
-- Modifier : `scripts/serveur-en-ligne.mjs`, `scripts/serveur-local.mjs` (même découpage d'adresses en local), `vite.admin.config.js` (`base: '/admin/'` pour la page admin ; les pages de contrôle gardent des liens absolus vers `/assets/`)
+- Modifier : `scripts/serveur-en-ligne.mjs`, `scripts/serveur-local.mjs` (même découpage d'adresses en local). `vite.admin.config.js` garde `base: '/'` : les pages admin et de contrôle chargent `/assets/…` en absolu, et `/assets/*` est cherché dans `dist-admin` puis dans `dist`
 - Modifier : `scripts/test-parcours.mjs`, `scripts/test-en-ligne.mjs`
 
 **Interfaces :**
