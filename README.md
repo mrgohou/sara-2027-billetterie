@@ -23,9 +23,10 @@ Pour montrer le site sans installation, double-cliquer sur `livrables/SARA_2027_
 | `npm run serveur` | lance les réservations, le site client et l'espace admin |
 | `npm run dev` | lance seulement le site client |
 | `npm run test:serveur` | vérifie les réservations, l'espace admin et les mails (environ 20 s) |
-| `npm test` | teste la réservation sur ordinateur, au clavier, sur téléphone et avec le serveur, puis l'espace admin (environ 12 min, Edge requis) |
+| `npm test` | teste la réservation sur ordinateur, au clavier, sur téléphone et avec le serveur, l'espace admin et les applis de contrôle (environ 12 min, Edge requis) |
+| `npm run test:braille` | lit le braille SARA sur des photos simulées (flou, bruit, angle) et vérifie les badges PDF |
 
-`npm test -- mobile` lance un seul parcours (`desktop`, `keyboard`, `mobile`, `online` ou `admin`). Les captures vont dans `livrables/tests/`.
+`npm test -- mobile` lance un seul parcours (`desktop`, `sites`, `keyboard`, `mobile`, `online`, `cinetpay`, `admin` ou `controle`). Les captures vont dans `livrables/tests/`.
 
 ## L'espace admin
 
@@ -76,13 +77,21 @@ Avant d'ouvrir les réservations :
 Dès qu'une commande est entièrement payée, le client reçoit ses billets en PDF, joints au mail de paiement : une page par personne, avec un QR code et un code-barres portant le même code unique (`SARA-XXXX-XXXX-XXXX`, non devinable). Chaque billet vaut pour une seule personne et un seul passage.
 
 - Visiteur : un billet par entrée achetée, au jour et au tarif choisis.
-- Exposant : des badges valables tout le salon, envoyés quand la réservation est soldée (pas à l'acompte). 2 badges jusqu'à 9 m², puis 1 de plus par tranche de 9 m², 10 au plus par réservation (règle dans `exhibitor_badges`, migration `20261212090000_billets.sql`). Les entrées achetées avec la réservation ont aussi leur billet.
+- Exposant : des badges nominatifs, un par membre de l'équipe (voir ci-dessous). Nombre de badges : 2 jusqu'à 9 m², puis 1 de plus par tranche de 9 m², 10 au plus par réservation (règle dans `exhibitor_badges`), plus les « badges en plus » accordés par le superadmin dans la fiche de la réservation (0 à 20). Les entrées achetées avec la réservation ont aussi leur billet.
+
+### Équipe d'un exposant et badges nominatifs
+
+Le mail de réservation (et ceux d'acompte et de solde) porte un bouton « Inscrire mon équipe » vers `/exposants/equipe?t=…`. L'exposant y inscrit chaque membre (nom, prénom, téléphone, fonction, photo prise au téléphone ou choisie), puis valide. La page retrouve aussi une réservation par son n° et l'e-mail ou le téléphone du client. Les photos sont réduites dans le navigateur (JPEG, 400 × 500 px, 60 Ko au plus).
+
+Une fois l'équipe validée et la réservation soldée, le client reçoit « Vos badges exposant » : un PDF, une page A6 par membre (photo, nom, fonction, entreprise, stand) avec le code braille SARA de 55 mm de côté. **Imprimer à 100 %, sans « ajuster à la page »**, pour garder la taille du code. Modifier un membre désactive son ancien badge (BADGE DÉSACTIVÉ au contrôle) et renvoie les badges ; les autres restent valides.
+
+Dans la fiche d'une réservation de stand, le bloc **Équipe** montre les badges inscrits sur le quota, la date de validation et les membres, avec « Envoyer le lien d'équipe », « Copier le lien » et, pour le superadmin, « Badges en plus ».
 
 Les codes sont créés une seule fois (table `tickets`) : si le mail repart, ce sont les mêmes.
 
 ### Contrôle à l'entrée
 
-Deux applis installables, ouvertes avec un compte de l'équipe (liens et QR codes dans l'onglet « Appli de contrôle » de l'espace admin) :
+Deux applis installables, ouvertes avec un compte de l'équipe (liens et QR codes dans « Contrôle des entrées › Applis mobiles » de l'espace admin) :
 
 - **Entrée principale** (`http://localhost:5178/controle-entree.html`) : billets visiteurs (un passage) et badges exposants (un passage par jour). L'ancienne adresse `/controle.html` y renvoie.
 - **Espaces** (`http://localhost:5178/controle-espaces.html`) : l'agent choisit son espace au premier lancement (choix gardé sur le téléphone, modifiable en haut de l'écran). Un billet ou badge déjà passé à l'entrée s'affiche en orange « DÉJÀ SCANNÉ » ; un code jamais contrôlé à l'entrée est refusé.
@@ -90,12 +99,14 @@ Deux applis installables, ouvertes avec un compte de l'équipe (liens et QR code
 L'agent lit le billet (QR code, code-barres) ou le badge (braille SARA) à la caméra, depuis une photo, à la douchette USB ou au clavier. Le verdict s'affiche en grand (vert, orange, rouge) avec un son et une vibration, puis le détail : pour un badge, la photo du membre, l'entreprise, la réservation et le QR redessiné ; pour un billet, l'acheteur, la commande, la catégorie, le jour et « billet N sur M » ; enfin l'historique des passages. « Rechercher un exposant » retrouve un membre par son nom, son entreprise ou le n° de réservation, photo à l'appui, et enregistre un passage à la main. Le superadmin peut annuler un passage enregistré par erreur.
 
 Dans l'espace admin, le menu « Contrôle des entrées » regroupe :
-- **Scanner** : ouvre la page de contrôle dans un nouvel onglet ;
+- **Scanner** : ouvre l'appli de l'Entrée principale dans un nouvel onglet ;
 - **Passages** : entrées du jour et derniers billets scannés, avec l'heure et l'agent ; le superadmin peut annuler un passage ;
 - **Billets émis** : billets visiteurs et badges exposants, entrées par jour, et recherche d'un billet par code, réservation ou nom ;
-- **Appli mobile** : lien et QR code de l'appli, et marche à suivre pour l'installer.
+- **Parcours** : tous les passages d'un billet ou d'un badge (heure, poste, agent, résultat, mention « manuel »), cherché par code, n° de réservation ou nom ;
+- **Postes** (superadmin) : l'entrée principale et les espaces ; ajouter, renommer, activer ou désactiver un espace (un poste désactivé disparaît de l'appli Espaces) ;
+- **Applis mobiles** : liens et QR codes des deux applis, et marche à suivre pour les installer.
 
-La page de contrôle est une appli installable (manifeste `admin/public/controle.webmanifest`, service worker `admin/public/controle-sw.js`) : sur Android, « Installer l'application » ; sur iPhone, Partager puis « Sur l'écran d'accueil ». Sur un téléphone, la caméra passe en premier. Les icônes se refont avec `node scripts/icones-controle.mjs`.
+Les deux applis sont installables (manifestes `admin/public/controle-entree.webmanifest` et `controle-espaces.webmanifest`, service worker `admin/public/controle-sw.js`) : sur Android, « Installer l'application » ; sur iPhone, Partager puis « Sur l'écran d'accueil ». Les icônes se refont avec `node scripts/icones-controle.mjs`.
 
 Tant que le serveur ne tourne que sur cet ordinateur, l'appli ne s'ouvre que sur lui (webcam ou douchette). Pour scanner avec les téléphones des agents, il faut mettre l'espace admin en ligne (en HTTPS, exigé par les téléphones pour la caméra et l'installation).
 
