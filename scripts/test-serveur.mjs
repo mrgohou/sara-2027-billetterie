@@ -535,6 +535,11 @@ try {
     info = await team('save', { token: ord.team_token, members: [person('Kone'), person('Yao')], validate: true });
     const codes1 = (await s.admin.query('select id, badge_code from team_members where order_id = $1 and replaced_at is null order by last_name', [id])).rows;
     check('formulaire : équipe validée, 2 badges, mail des badges', info.status === 200 && info.teamAt && info.members.length === 2 && info.members[0].photo.startsWith('data:image/jpeg;base64,') && codes1.length === 2 && (await mailsBadges()) === m0 + 1, JSON.stringify(info).slice(0, 300));
+    await s.mailer.flush();
+    const badgeMail = sink.mails.find((x) => x.to === 'awa@example.com' && x.raw.includes(`SARA_2027_badges_${ord.code}.pdf`));
+    check('mails : badges de l’équipe envoyés en PDF', badgeMail && badgeMail.raw.includes('application/pdf'), sink.mails.filter((x) => x.raw.includes(ord.code)).map((x) => x.raw.match(/Subject: .*/)?.[0]).join(' | '));
+    check('mails : le mail de réservation porte le lien d’équipe', sink.mails.some((x) => x.to === 'awa@example.com' && x.raw.includes(ord.code) && x.raw.replace(/=\r?\n/g, '').includes(`/exposants/equipe?t=${ord.team_token}`)));
+    check('mails : pas de lien d’équipe pour des entrées visiteurs', !sink.mails.some((x) => x.to === 'cinet@example.com' && x.raw.includes('/exposants/equipe')));
     const [kone, yao] = info.members.sort((a, b) => a.last.localeCompare(b.last));
     info = await team('save', { token: ord.team_token, members: [{ ...kone }, { ...yao, role: 'Directeur' }], validate: true });
     const after = (await s.admin.query('select id, last_name, role, badge_code, replaced_at from team_members where order_id = $1 order by created_at', [id])).rows;

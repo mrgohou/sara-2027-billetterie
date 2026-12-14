@@ -2,6 +2,7 @@
 // un mail part au client, un à chaque commercial en charge et un au superadmin. Ils attendent dans la table `mails`
 // et partent dès que la messagerie est réglée dans l'espace admin.
 import nodemailer from 'nodemailer';
+import { badgesPdf } from './badges.mjs';
 import { ticketsPdf } from './billets.mjs';
 import { CATEGORIES, EVENT, TICKETS, applyCatalog, dayLabel, formatArea, formatPrice } from '../src/config.js';
 import { SECTORS } from '../src/venue/site.js';
@@ -14,7 +15,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 export const ORDERS_SQL = `
   select o.id, o.code, o.first_name "first", o.last_name "last", o.company, o.species, o.email, o.phone, o.amount, o.status, o.note, o.created_at "createdAt",
     o.channel, o.paid_at "paidAt", o.pay_method "payMethod", o.pay_declared_at "payDeclaredAt", o.pay_token "payToken", o.created_by "createdBy",
-    o.release_at "releaseAt", o.refund, o.refund_at "refundAt",
+    o.release_at "releaseAt", o.refund, o.refund_at "refundAt", o.team_token "teamToken", o.team_at "teamAt",
     coalesce((select sum(p.amount) from payments p where p.order_id = o.id), 0)::int "paidSum",
     coalesce((select array_agg(x) from order_sellers(o.id) x), '{}') owners,
     coalesce((select json_agg(json_build_object('id', a.id, 'name', a.name, 'email', a.email, 'phone', a.phone) order by a.name)
@@ -36,7 +37,8 @@ export const longDate = (d) => new Date(d).toLocaleString('fr-FR', { timeZone: '
 
 /**
  * Contenu d'un mail. Les données du client sont échappées.
- * `mail` : { kind, to, account, paymentId } ; kind : booked, payment, paid, deposit, balance, withdrawn ; to : client, seller, admin.
+ * `mail` : { kind, to, account, paymentId, tickets, members } ; kind : booked, payment, paid, deposit, balance, withdrawn, badges ;
+ * to : client, seller, admin.
  */
 export function compose(o, mail, { adminUrl = '', siteUrl = '', adminEmail = '' } = {}) {
   const { kind, to } = mail;
@@ -47,6 +49,10 @@ export function compose(o, mail, { adminUrl = '', siteUrl = '', adminEmail = '' 
   const spaces = [...new Set(o.stands.map((s) => SECTORS[s.sector]?.short).filter(Boolean))].join(', ');
   const link = `${siteUrl}/paiement.html?t=${o.payToken}`;
   const adminLink = `${adminUrl}/#${o.code}`;
+  // formulaire d'équipe : un lien secret par réservation d'emplacements
+  const teamLink = o.teamToken && `${siteUrl}/exposants/equipe?t=${o.teamToken}`;
+  const teamButton = teamLink && ['Inscrire mon équipe', teamLink];
+  const teamReminder = teamLink && !o.teamAt ? `Pensez à inscrire votre équipe pour recevoir vos badges : ${teamLink}` : '';
 
   // ---------- blocs ----------
   const items = [
@@ -70,9 +76,11 @@ export function compose(o, mail, { adminUrl = '', siteUrl = '', adminEmail = '' 
   const payment = pay && { title: 'Paiement reçu', rows: [['Montant', formatPrice(pay.amount)], ['Canal de paiement', PAY_LABELS[pay.method] ?? pay.method], ['Date et heure', longDate(pay.at)]] };
   const deadline = o.releaseAt && { title: 'Délai de déblocage', rows: [['Échéance', longDate(o.releaseAt)], ['Sans acompte ni solde à cette date', 'les emplacements sont remis en vente']] };
 
-  const badges = mail.tickets
-    ? `Vos ${mail.tickets} badges exposant sont en pièce jointe, valables tous les jours du salon. Remettez-en un à chaque personne de votre équipe : chaque badge porte son propre QR code et ne sert qu’à une personne.`
-    : '';
+  const badges = mail.members
+    ? `Les badges de votre équipe (${mail.members}) sont en pièce jointe, valables tous les jours du salon. Chaque badge porte la photo et le nom d’une personne : remettez-le-lui. Présentez-le à chaque contrôle, imprimé ou sur téléphone.`
+    : mail.tickets
+      ? `Vos ${mail.tickets} badges exposant sont en pièce jointe, valables tous les jours du salon. Remettez-en un à chaque personne de votre équipe : chaque badge ne sert qu’à une personne.`
+      : '';
 
   // ---------- textes ----------
   const staff = to !== 'client';
@@ -89,8 +97,10 @@ export function compose(o, mail, { adminUrl = '', siteUrl = '', adminEmail = '' 
             ? `Vos emplacements vous sont gardés jusqu’au ${longDate(o.releaseAt)}. Pour les garder, versez au moins un acompte avant cette date : sinon, ils seront remis en vente.`
             : 'Votre commercial vous contacte pour finaliser votre réservation.',
           'Votre commercial dédié est à votre disposition pour toute question.',
+          teamLink ? 'Inscrivez dès maintenant les membres de votre équipe présents sur le stand, avec leur photo : chacun recevra son badge nominatif dès le solde de votre réservation.' : '',
         ],
         blocks: [booking, ...sellers],
+        button: teamButton,
       },
       seller: {
         subject: `Nouvelle réservation ${o.code} : ${who}`,
@@ -109,7 +119,7 @@ export function compose(o, mail, { adminUrl = '', siteUrl = '', adminEmail = '' 
       client: {
         subject: `${EVENT.name} : acompte reçu pour la réservation ${o.code}`,
         title: 'Nous avons reçu votre acompte',
-        paragraphs: [`Bonjour ${o.first},`, `Nous accusons réception de votre acompte de ${formatPrice(pay?.amount ?? 0)} pour la réservation ${o.code}. Vos emplacements vous sont gardés.`, `Reste à solder : ${formatPrice(rest)}.`],
+        paragraphs: [`Bonjour ${o.first},`, `Nous accusons réception de votre acompte de ${formatPrice(pay?.amount ?? 0)} pour la réservation ${o.code}. Vos emplacements vous sont gardés.`, `Reste à solder : ${formatPrice(rest)}.`, teamReminder],
         blocks: [payment, booking, ...sellers],
         button: o.payToken && ['Régler le solde', link],
       },
@@ -134,8 +144,10 @@ export function compose(o, mail, { adminUrl = '', siteUrl = '', adminEmail = '' 
           `Bonjour ${o.first},`,
           `Nous accusons réception de votre paiement de ${formatPrice(pay?.amount ?? 0)}. Votre réservation ${o.code} est entièrement réglée. À bientôt au ${EVENT.place}.`,
           badges,
+          teamReminder,
         ],
         blocks: [payment, booking, ...sellers],
+        button: !o.teamAt && teamButton,
       },
       seller: {
         subject: `Réservation soldée ${o.code} : ${who}`,
@@ -172,6 +184,20 @@ export function compose(o, mail, { adminUrl = '', siteUrl = '', adminEmail = '' 
         title: 'Désistement',
         paragraphs: [`${lead}${who} a annulé sa réservation.`, o.paidSum ? `Déjà payé : ${formatPrice(o.paidSum)}. Remboursement à suivre.` : ''],
         blocks: [client, ...sellersFor('Commercial en charge'), booking],
+      },
+    },
+    badges: {
+      client: {
+        subject: `Vos badges exposant — ${EVENT.name}`,
+        title: 'Les badges de votre équipe',
+        paragraphs: [
+          `Bonjour ${o.first},`,
+          badges,
+          (mail.names ?? []).length ? `Membres : ${mail.names.join(', ')}.` : '',
+          `Pour modifier votre équipe, revenez sur votre lien : les badges des personnes modifiées ou retirées ne seront plus valables, et vous recevrez les nouveaux.`,
+        ],
+        blocks: [booking],
+        button: teamButton,
       },
     },
     payment: {
@@ -278,6 +304,15 @@ export function startMailer(db, adminUrl, siteUrl) {
         const mail = { kind: m.kind, to: m.recipient, account: m.account, paymentId: m.payment_id && Number(m.payment_id) };
         // commande soldée : billets du client en pièce jointe (créés une fois, mêmes codes si le mail repart)
         const attachments = [];
+        // équipe inscrite et réservation soldée : badges nominatifs de toute l'équipe active
+        if (m.recipient === 'client' && (m.kind === 'badges' || TICKET_MAILS.has(m.kind)) && o.teamAt && o.status === 'paid') {
+          const members = (await db.query('select first_name "first", last_name "last", role, photo, badge_code from team_members where order_id = $1 and replaced_at is null order by created_at, last_name', [o.id])).rows;
+          if (members.length) {
+            mail.members = members.length;
+            mail.names = members.map((x) => `${x.first} ${x.last}`);
+            attachments.push({ filename: `${EVENT.name.replace(/\s+/g, '_')}_badges_${o.code}.pdf`, content: await badgesPdf(o, members), contentType: 'application/pdf' });
+          }
+        }
         if (m.recipient === 'client' && TICKET_MAILS.has(m.kind)) {
           const tickets = (await db.query('select * from issue_tickets($1)', [o.id])).rows;
           if (tickets.length) {
