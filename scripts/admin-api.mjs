@@ -249,9 +249,9 @@ export function adminApi(db, mailer, origin) {
       if (active !== true) closeSessions(id);
     },
     /** Contrôle à l'entrée : un billet n'est accepté qu'une fois. Tout compte actif de l'équipe peut scanner. */
-    async scan({ code }, { user }) {
+    async scan({ code, checkpoint = 'main' }, { user }) {
       need(typeof code === 'string' && code.length <= 80, 'Code illisible.');
-      const r = (await db.query('select scan_ticket($1, $2) r', [code, user.id])).rows[0].r;
+      const r = (await db.query('select scan($1, $2, $3, false) r', [code, checkpoint, user.id])).rows[0].r;
       return { ...r, stats: (await db.query('select scan_stats() s')).rows[0].s };
     },
     async scanStats() {
@@ -292,9 +292,9 @@ export function adminApi(db, mailer, origin) {
       return { url, qr: `data:image/png;base64,${png.toString('base64')}` };
     },
     /** Annule un passage enregistré par erreur. */
-    async unscan({ code }) {
+    async unscan({ code }, { user }) {
       need(typeof code === 'string' && code.length <= 80, 'Code illisible.');
-      need((await db.query('select unscan_ticket($1) ok', [code])).rows[0].ok, 'Ce billet n’a pas été scanné.');
+      need((await db.query('select scan_cancel($1, $2) ok', [code, user.id])).rows[0].ok, 'Aucun passage accepté aujourd’hui pour ce code.');
       return { stats: (await db.query('select scan_stats() s')).rows[0].s };
     },
     /** Hors vente : le superadmin vend directement des emplacements libres. */
@@ -319,6 +319,7 @@ export function adminApi(db, mailer, origin) {
     already_paid: 'Le client a déjà payé : il peut solder ou se désister, pas revenir en arrière.',
     not_payable: 'Cette réservation ne peut plus recevoir de paiement.',
     bad_amount: 'Montant trop élevé : il dépasse le reste à solder.',
+    bad_checkpoint: 'Choisissez votre poste.',
   };
 
   return async function handle(req, res, next) {

@@ -310,14 +310,14 @@ try {
   cookie = gateCookie;
   await s.admin.query('update settings set start_date = null');
   const first = await admin('scan', { code: vt[0].code });
-  check('contrôle : premier passage accepté', first.result === 'ok' && first.order === v2o.code && first.stats.today >= 1, JSON.stringify(first));
+  check('contrôle : premier passage accepté', first.result === 'ok' && first.order.code === v2o.code && first.stats.today >= 1, JSON.stringify(first));
   const again2 = await admin('scan', { code: vt[0].code.toLowerCase().replace(/-/g, '') });
   check('contrôle : second passage refusé, même saisi sans tirets', again2.result === 'used' && again2.usedBy === 'Superadmin' && again2.usedAt, JSON.stringify(again2));
   check('contrôle : code inventé inconnu', (await admin('scan', { code: 'SARA-0000-0000-0000' })).result === 'unknown' && (await admin('scan', { code: 'n’importe quoi' })).result === 'unknown');
   check('contrôle : annulation d’un passage par le superadmin', (await admin('unscan', { code: vt[0].code })).stats && (await admin('scan', { code: vt[0].code })).result === 'ok');
   await s.admin.query(`update settings set start_date = (now() at time zone 'Africa/Abidjan')::date - (select day from tickets where code = $1) - 1`, [vt[1].code]);
   const wd = await admin('scan', { code: vt[1].code });
-  check('contrôle : billet d’un autre jour refusé', wd.result === 'wrong_day' && wd.today === wd.day + 2, JSON.stringify(wd));
+  check('contrôle : billet d’un jour passé refusé', wd.result === 'expired' && wd.label === 'BILLET EXPIRÉ' && wd.tone === 'red', JSON.stringify(wd));
   await s.admin.query('update settings set start_date = null');
   {
     const en = await admin('entries', { q: v2o.code });
@@ -386,7 +386,7 @@ try {
   check('team_quota : 2 + badges supplémentaires', (await s.admin.query('select team_quota($1) q', [tmid])).rows[0].q === 5);
   check('team_quota : 0 sans stand', (await s.admin.query('select team_quota($1) q', [visitId])).rows[0].q === 0);
   const code1 = (await s.admin.query('select badge_code() c')).rows[0].c;
-  check('badge_code : 16 caractères base32 sans I, O, 0, 1', /^[A-HJKMNP-Z2-9]{16}$/.test(code1) && code1 !== (await s.admin.query('select badge_code() c')).rows[0].c, code1);
+  check('badge_code : 16 caractères base32 sans I, O, 0, 1', /^[A-HJ-NP-Z2-9]{16}$/.test(code1) && code1 !== (await s.admin.query('select badge_code() c')).rows[0].c, code1);
   const member = async (oid, code = null) => s.admin.query(
     `insert into team_members (order_id, last_name, first_name, phone, role, photo, badge_code) values ($1, 'Kone', 'Ali', '+2250700000010', 'Éleveur', 'x'::bytea, coalesce($2, badge_code())) returning id`, [oid, code]);
   const mem = (await member(tmid)).rows[0].id;
@@ -409,6 +409,99 @@ try {
   check('vente directe : team_token rempli', (await s.admin.query('select length(team_token) n from orders where code = $1', [dsale.code])).rows[0].n >= 32);
   check('mail « badges » accepté', (await s.admin.query(`insert into mails (order_id, kind) values ($1, 'badges') returning id`, [tmid])).rowCount === 1);
 
+
+  // ---------- contrôle : billets et badges, entrée principale et espaces ----------
+  {
+    const scan = async (code, cp = 'main', manual = false) => (await s.admin.query('select scan($1, $2, $3, $4) r', [code, cp, 'adminsara', manual])).rows[0].r;
+    const day0 = async (d) => s.admin.query(`update settings set start_date = (now() at time zone 'Africa/Abidjan')::date - $1::int + 1`, [d]);
+    const fresh = async (code) => { await s.admin.query('update tickets set used_at = null, used_by = null where code = $1', [code]); await s.admin.query('delete from scans where ticket_code = $1', [code]); };
+    const vis = await ticketsOf(v2id);
+    const [t0, t1] = vis;
+    await fresh(t0.code);
+    await day0(t0.day);
+    const v = (r, result, tone, label) => r.result === result && r.tone === tone && r.label === label;
+    let r = await scan(t0.code, 'hall');
+    check('billet, espace avant l’entrée : rouge « PAS ENCORE CONTRÔLÉ À L’ENTRÉE »', v(r, 'not_checked', 'red', "PAS ENCORE CONTRÔLÉ À L'ENTRÉE"), JSON.stringify(r));
+    r = await scan(t0.code);
+    check('billet, entrée principale : vert « BILLET RECONNU »', v(r, 'ok', 'green', 'BILLET RECONNU') && r.kind === 'visitor' && r.checkpoint.kind === 'main', JSON.stringify(r));
+    check('billet reconnu : acheteur, commande, « billet N sur M »', r.order.code === v2o.code && r.order.email === 'cinet@example.com' && r.order.first && r.order.createdAt && r.ticket.seq >= 1 && r.ticket.count === vis.length && r.ticket.type && r.ticket.day === t0.day, JSON.stringify(r));
+    r = await scan(t0.code);
+    check('billet, second passage à l’entrée : rouge « DÉJÀ UTILISÉ », heure et agent', v(r, 'used', 'red', 'DÉJÀ UTILISÉ') && r.usedAt && r.usedBy === 'Superadmin', JSON.stringify(r));
+    r = await scan(t0.code, 'hall');
+    check('billet, espace après l’entrée : orange « DÉJÀ SCANNÉ » et passages', v(r, 'seen', 'orange', 'DÉJÀ SCANNÉ') && r.passages.length === 4 && r.passages[0].checkpoint === 'Hall International' && r.passages[0].agent === 'Superadmin', JSON.stringify(r.passages));
+    await day0(t0.day + 1);
+    check('billet d’un jour passé : rouge « BILLET EXPIRÉ », entrée et espaces', v(await scan(t0.code), 'expired', 'red', 'BILLET EXPIRÉ') && v(await scan(t0.code, 'agro'), 'expired', 'red', 'BILLET EXPIRÉ'));
+    await day0(t0.day - 1);
+    check('billet d’un jour à venir : rouge « PAS VALABLE AUJOURD’HUI »', v(await scan(t0.code), 'not_yet', 'red', "PAS VALABLE AUJOURD'HUI"));
+    await day0(t0.day);
+    await s.admin.query(`update orders set status = 'cancelled' where id = $1`, [v2id]);
+    check('billet d’une commande annulée : rouge « BILLET ANNULÉ »', v(await scan(t1.code), 'void', 'red', 'BILLET ANNULÉ') && v(await scan(t1.code, 'hall'), 'void', 'red', 'BILLET ANNULÉ'));
+    await s.admin.query(`update orders set status = 'paid' where id = $1`, [v2id]);
+    const n0 = (await s.admin.query('select count(*)::int n from scans')).rows[0].n;
+    check('code inconnu : rouge « BILLET INCONNU »', v(await scan('SARA-0000-0000-0000'), 'unknown', 'red', 'BILLET INCONNU') && v(await scan('n’importe quoi', 'hall'), 'unknown', 'red', 'BILLET INCONNU') && v(await scan('ABCDEFGHJKLMNPQZ'), 'unknown', 'red', 'BILLET INCONNU'));
+    check('chaque scan est tracé, même un code inconnu', (await s.admin.query('select count(*)::int n from scans')).rows[0].n === n0 + 3);
+    await refused('poste inconnu refusé', scan(t1.code, 'cuisine'), 'bad_checkpoint');
+    // deux agents scannent le même billet au même instant
+    await fresh(t1.code);
+    const race = await Promise.all(Array.from({ length: 10 }, () => scan(t1.code)));
+    check('scan simultané : un seul vert', race.filter((x) => x.result === 'ok').length === 1 && race.filter((x) => x.result === 'used').length === 9, race.map((x) => x.result).join());
+    // dates du salon pas encore fixées : aucun refus pour une question de jour
+    await s.admin.query('update settings set start_date = null');
+    await fresh(t1.code);
+    await s.admin.query('update tickets set day = (select days from settings) where code = $1', [t1.code]);
+    check('sans date de salon : pas de refus de jour', (await scan(t1.code)).result === 'ok');
+    // annulation d'un passage par le superadmin
+    check('annulation : le billet repasse', (await s.admin.query('select scan_cancel($1, $2) ok', [t1.code, 'adminsara'])).rows[0].ok === true && (await scan(t1.code)).result === 'ok');
+    check('annulation tracée, rien d’effacé', (await s.admin.query(`select count(*) filter (where result = 'cancelled')::int c, count(*) filter (where cancelled_at is not null)::int x from scans where ticket_code = $1`, [t1.code])).rows.every((x) => x.c === 1 && x.x === 1));
+    check('annulation sans passage : refusée', (await s.admin.query('select scan_cancel($1, $2) ok', ['SARA-0000-0000-0000', 'adminsara'])).rows[0].ok === false);
+
+    // badges nominatifs (réservation soldée « id »)
+    const badge = async (code) => (await s.admin.query(`insert into team_members (order_id, last_name, first_name, phone, role, photo, badge_code)
+      values ($1, 'Konan', 'Awa', '+2250700000020', 'Commerciale', '\xffd8ffd9'::bytea, $2) returning id`, [id, code])).rows[0].id;
+    const B = 'BADGEAAAAAAAAAAA';
+    const mid = await badge(B);
+    r = await scan(B, 'hall');
+    check('badge, espace avant l’entrée : rouge « PAS ENCORE CONTRÔLÉ À L’ENTRÉE »', v(r, 'not_checked', 'red', "PAS ENCORE CONTRÔLÉ À L'ENTRÉE"), JSON.stringify(r));
+    r = await scan(B.toLowerCase());
+    check('badge, premier passage du jour : vert « BADGE RECONNU »', v(r, 'ok', 'green', 'BADGE RECONNU') && r.kind === 'exhibitor' && r.member.id === mid && r.member.last === 'Konan' && r.member.role === 'Commerciale', JSON.stringify(r));
+    check('badge reconnu : réservation, entreprise, stands', r.order.code === twice[0].code && r.order.company && r.order.status === 'paid' && r.order.stands.length >= 1 && r.order.stands[0].sector !== undefined && r.order.stands[0].price > 0, JSON.stringify(r.order));
+    check('badge, retour à l’entrée le même jour : orange « DÉJÀ SCANNÉ »', v(await scan(B), 'seen', 'orange', 'DÉJÀ SCANNÉ'));
+    r = await scan(B, 'betail');
+    check('badge, espace après l’entrée : orange « DÉJÀ SCANNÉ » et passages', v(r, 'seen', 'orange', 'DÉJÀ SCANNÉ') && r.passages.length === 4, JSON.stringify(r.passages));
+    const days = (await s.admin.query('select days from settings')).rows[0].days;
+    await day0(days + 1);
+    check('badge après le dernier jour : rouge « BADGE EXPIRÉ »', v(await scan(B), 'expired', 'red', 'BADGE EXPIRÉ') && v(await scan(B, 'hall'), 'expired', 'red', 'BADGE EXPIRÉ'));
+    await day0(0);
+    check('badge avant le premier jour : rouge « PAS ENCORE VALABLE »', v(await scan(B), 'not_yet', 'red', 'PAS ENCORE VALABLE'));
+    await day0(1);
+    check('badge, le jour 1 : accepté (déjà passé aujourd’hui : orange)', v(await scan(B), 'seen', 'orange', 'DÉJÀ SCANNÉ'));
+    await s.admin.query('update team_members set replaced_at = now() where id = $1', [mid]);
+    check('badge remplacé : rouge « BADGE DÉSACTIVÉ »', v(await scan(B), 'replaced', 'red', 'BADGE DÉSACTIVÉ') && v(await scan(B, 'hall'), 'replaced', 'red', 'BADGE DÉSACTIVÉ'));
+    // ancien badge anonyme : règles des badges, désactivé dès qu'une équipe est inscrite
+    const OLD = 'SARA-0A0A-0A0A-0A0A';
+    await s.admin.query(`insert into tickets (code, order_id, kind, type, day, seq) values ($1, $2, 'exhibitor', 'exposant', null, 98)`, [OLD, id]);
+    check('badge anonyme et équipe inscrite : rouge « BADGE DÉSACTIVÉ »', (await badge('BADGEBBBBBBBBBBB')) && v(await scan(OLD), 'replaced', 'red', 'BADGE DÉSACTIVÉ'));
+    await s.admin.query('delete from team_members where order_id = $1', [id]);
+    check('badge anonyme sans équipe : vert puis orange le même jour', v(await scan(OLD), 'ok', 'green', 'BADGE RECONNU') && v(await scan(OLD), 'seen', 'orange', 'DÉJÀ SCANNÉ'));
+    await s.admin.query(`update orders set status = 'withdrawn' where id = $1`, [id]);
+    check('badge d’une réservation retirée : rouge « RÉSERVATION ANNULÉE »', v(await scan(OLD), 'void', 'red', 'RÉSERVATION ANNULÉE'));
+    await s.admin.query(`update orders set status = 'paid' where id = $1`, [id]);
+    await s.admin.query(`delete from tickets where code = $1`, [OLD]);
+    // compteurs et parcours
+    const C = 'BADGECCCCCCCCCCC';
+    await badge(C);
+    await scan(C);
+    await scan(C, 'hall');
+    await scan(C, 'hall', true);
+    const st = (await s.admin.query('select scan_stats() s')).rows[0].s;
+    check('compteurs : entrée principale seulement, espaces à part', st.today >= 2 && st.visitors >= 1 && st.exhibitors >= 1 && st.spaces.hall >= 2 && st.spaces.main === undefined, JSON.stringify(st));
+    const j = (await s.admin.query('select journey($1) j', [C])).rows[0].j;
+    check('parcours : 3 passages dans l’ordre', j.length === 1 && j[0].passages.length === 3 && j[0].passages[0].manual === true && j[0].passages[2].checkpoint === 'Entrée principale' && new Date(j[0].passages[0].at) >= new Date(j[0].passages[2].at), JSON.stringify(j));
+    check('parcours : par n° de réservation et par nom', (await s.admin.query('select journey($1) j', [v2o.code])).rows[0].j.length === vis.length && (await s.admin.query('select journey($1) j', ['Konan'])).rows[0].j.length >= 1);
+    await s.admin.query('delete from team_members where order_id = $1', [id]);
+    await s.admin.query('update settings set start_date = null');
+  }
+
   // un visiteur ne lit ni n'écrit aucune table, et n'appelle pas les fonctions internes
   const tables = (await s.admin.query(`select tablename t from pg_tables where schemaname = 'public'`)).rows;
   // cas réel Supabase : des droits peuvent être donnés par défaut, la sécurité par ligne doit suffire
@@ -417,7 +510,7 @@ try {
   for (const { t } of tables) leaks += (await s.anon.query(`select 1 from public.${t}`)).rowCount + (await s.anon.query(`delete from public.${t}`)).rowCount;
   check(`aucune des ${tables.length} tables n’est lisible ou modifiable`, leaks === 0);
   for (const tb of ['scans', 'team_members', 'checkpoints']) check(`table fermée au site : ${tb}`, (await s.anon.query(`select 1 from public.${tb}`)).rowCount === 0 && (await s.anon.query(`delete from public.${tb}`)).rowCount === 0);
-  for (const f of ['set_order_status', 'direct_sale', 'block_stand', 'set_catalog', 'hold_json', 'add_payment', 'set_refund', 'release_expired', 'queue_mails', 'notify', 'cinet_open', 'cinet_settle', 'cinet_state', 'cinet_attach', 'issue_tickets', 'scan_ticket', 'unscan_ticket', 'scan_stats']) check(`fonction interne refusée : ${f}`, /permission denied/.test(await err(s.rpc(f, { p_order: id, p_session: b }))));
+  for (const f of ['set_order_status', 'direct_sale', 'block_stand', 'set_catalog', 'hold_json', 'add_payment', 'set_refund', 'release_expired', 'queue_mails', 'notify', 'cinet_open', 'cinet_settle', 'cinet_state', 'cinet_attach', 'issue_tickets', 'scan', 'scan_cancel', 'scan_stats', 'journey']) check(`fonction interne refusée : ${f}`, /permission denied/.test(await err(s.rpc(f, { p_order: id, p_session: b }))));
 } catch (e) {
   console.error(e);
   failures++;

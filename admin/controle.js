@@ -1,5 +1,5 @@
 // Contrôle des entrées : l'agent scanne chaque billet (caméra, douchette ou saisie). Le serveur l'accepte une seule
-// fois ; un code déjà passé, annulé, d'un autre jour ou inconnu est refusé. Grand verdict coloré, son et vibration.
+// fois par jour ; un code déjà passé, annulé, expiré ou inconnu est refusé. Grand verdict coloré (vert, orange, rouge), son et vibration.
 import '@fontsource/dosis/latin-700.css';
 import '@fontsource/figtree/latin-400.css';
 import '@fontsource/figtree/latin-700.css';
@@ -70,7 +70,7 @@ function stats(s) {
 }
 
 // ---------- verdict ----------
-const label = (r) => (r.kind === 'exhibitor' ? 'Badge exposant' : `Entrée ${(TICKETS.find((t) => t.id === r.type)?.label ?? r.type).toLowerCase()}`);
+const label = (r) => (r.kind === 'exhibitor' ? 'Badge exposant' : `Entrée ${(TICKETS.find((t) => t.id === r.ticket?.type)?.label ?? r.ticket?.type ?? '').toLowerCase()}`);
 const validity = (r) => (r.day ? dayLabel(r.day, true) : 'Tous les jours du salon');
 const time = (d) => new Date(d).toLocaleTimeString('fr-FR', { timeZone: 'Africa/Abidjan', hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
 const STATUS = { withdrawn: 'réservation annulée par le client', cancelled: 'réservation annulée', expired: 'réservation expirée', deposit: 'réservation pas encore soldée', confirmed: 'réservation pas encore payée', new: 'commande pas encore payée', contacted: 'réservation pas encore payée' };
@@ -93,16 +93,21 @@ function show(tone, verdict, detail, meta = '') {
 function render(r) {
   lastOk = '';
   $('undo-row').hidden = true;
-  const who = r.holder ? `${label(r)} · ${r.holder}` : '';
-  const meta = r.order ? `Billet ${r.seq} sur ${r.count} · ${r.order} · ${r.code}` : r.code ?? '';
+  const o = r.order;
+  const who = r.member ? `${r.member.first} ${r.member.last} · ${r.member.role} · ${o.company}`
+    : o ? `${label(r)} · ${r.kind === 'exhibitor' ? o.company : `${o.first} ${o.last}`.trim()}` : '';
+  const meta = r.ticket ? `Billet ${r.ticket.seq} sur ${r.ticket.count} · ${o.code} · ${r.code}` : o ? `${o.code} · ${r.code}` : r.code ?? '';
+  const tone = { green: 'ok', orange: 'warn', red: 'bad' }[r.tone] ?? 'bad';
+  let detail = who;
+  if (r.result === 'used') detail = `Entré à ${time(r.usedAt)}${r.usedBy ? `, contrôlé par ${r.usedBy}` : ''}. ${who}`;
+  else if (r.result === 'void') detail = `${STATUS[o?.status] ?? ''}. ${who}`;
+  else if (r.result === 'not_yet' && r.ticket) detail = `Billet valable le ${dayLabel(r.ticket.day, true)}. ${who}`;
+  else if (r.result === 'unknown') detail = 'Ce code ne correspond à aucun billet du SARA 2027.';
+  show(tone, r.label, detail, r.ticket ? `${validity(r.ticket)} · ${meta}` : meta);
   if (r.result === 'ok') {
-    show('ok', 'Entrée acceptée', who, `${validity(r)} · ${meta}`);
     lastOk = r.code;
     $('undo-row').hidden = me?.role !== 'super';
-  } else if (r.result === 'used') show('bad', 'Déjà passé', `Ce billet est entré à ${time(r.usedAt)}${r.usedBy ? `, contrôlé par ${r.usedBy}` : ''}.`, `${who} · ${meta}`);
-  else if (r.result === 'void') show('bad', 'Billet annulé', `Il ne donne pas accès : ${STATUS[r.status] ?? r.status}.`, `${who} · ${meta}`);
-  else if (r.result === 'wrong_day') show('warn', 'Pas le bon jour', `Billet valable le ${dayLabel(r.day, true)}. Aujourd’hui : ${dayLabel(r.today, true)}.`, `${who} · ${meta}`);
-  else show('bad', 'Code inconnu', 'Ce code ne correspond à aucun billet du SARA 2027.', r.code || '');
+  }
   beep(r.result === 'ok');
   stats(r.stats);
 }
