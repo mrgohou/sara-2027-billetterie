@@ -16,6 +16,11 @@ export const ORDERS_SQL = `
   select o.id, o.code, o.first_name "first", o.last_name "last", o.company, o.species, o.email, o.phone, o.amount, o.status, o.note, o.created_at "createdAt",
     o.channel, o.paid_at "paidAt", o.pay_method "payMethod", o.pay_declared_at "payDeclaredAt", o.pay_token "payToken", o.created_by "createdBy",
     o.release_at "releaseAt", o.refund, o.refund_at "refundAt", o.team_token "teamToken", o.team_at "teamAt",
+    case when exists (select 1 from order_stands os where os.order_id = o.id) then team_quota(o.id) end quota,
+    o.extra_badges extra,
+    (select count(*) from team_members m where m.order_id = o.id and m.replaced_at is null)::int members,
+    coalesce((select json_agg(json_build_object('first', m.first_name, 'last', m.last_name, 'role', m.role, 'phone', m.phone) order by m.last_name, m.first_name)
+      from team_members m where m.order_id = o.id and m.replaced_at is null), '[]') team,
     coalesce((select sum(p.amount) from payments p where p.order_id = o.id), 0)::int "paidSum",
     coalesce((select array_agg(x) from order_sellers(o.id) x), '{}') owners,
     coalesce((select json_agg(json_build_object('id', a.id, 'name', a.name, 'email', a.email, 'phone', a.phone) order by a.name)

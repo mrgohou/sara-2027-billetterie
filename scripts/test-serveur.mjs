@@ -579,6 +579,39 @@ try {
     await s.admin.query(`update orders set status = 'paid' where id = $1`, [id]);
     await s.admin.query('delete from team_members where order_id = $1', [id]);
     await s.admin.query(`delete from mails where order_id = $1 and kind = 'badges'`, [id]);
+    // espace admin : équipe d'une réservation, lien d'équipe, badges en plus
+    const mailsBooked = async () => (await s.admin.query(`select count(*)::int n from mails where order_id = $1 and kind = 'booked' and recipient = 'client'`, [id])).rows[0].n;
+    const b0 = await mailsBooked();
+    check('lien d’équipe renvoyé au client', (await admin('sendTeamLink', { id })).status === 200 && (await mailsBooked()) === b0 + 1);
+    check('badges en plus : hors bornes refusé', (await admin('extraBadges', { id, n: 21 })).status === 400 && (await admin('extraBadges', { id, n: -1 })).status === 400);
+    check('badges en plus : quota relevé', (await admin('extraBadges', { id, n: 2 })).status === 200 && (await s.admin.query('select team_quota($1) q', [id])).rows[0].q === quota + 2);
+    const od = (await admin('data')).orders.find((o) => o.id === id);
+    check('fiche de réservation : quota, membres, lien d’équipe', od.quota === quota + 2 && od.members === 0 && od.teamToken === ord.team_token && 'teamAt' in od && Array.isArray(od.team), JSON.stringify({ q: od.quota, m: od.members, t: od.teamToken }));
+    await admin('extraBadges', { id, n: 0 });
+  }
+  // postes de contrôle, parcours (superadmin pour les postes)
+  {
+    cookie = gateCookie;
+    const ctl = await admin('createUser', { id: 'paul.agent', name: 'Paul Agent', stands: [] });
+    cookie = '';
+    await admin('login', { id: 'paul.agent', password: ctl.password });
+    await admin('password', { current: ctl.password, password: 'paul-secret-2027' });
+    check('postes : réservé au superadmin', (await admin('saveCheckpoint', { name: 'Hall B', kind: 'space', active: true })).status === 403);
+    check('parcours : ouvert aux commerciaux', Object.keys(await admin('journey', { q: v2o.code })).some((k) => /^\d+$/.test(k)));
+    cookie = gateCookie;
+    check('postes : l’entrée principale ne se désactive pas', (await admin('saveCheckpoint', { id: 'main', name: 'Entrée principale', kind: 'main', active: false })).status === 400);
+    check('postes : l’entrée principale ne change pas de type', (await admin('saveCheckpoint', { id: 'main', name: 'Entrée principale', kind: 'space', active: true })).status === 400);
+    const nw = await admin('saveCheckpoint', { name: 'Pavillon Élevage Nord', kind: 'space', active: true });
+    check('postes : nouveau poste, identifiant tiré du nom', nw.status === 200 && nw.id === 'pavillon-elevage-nord' && rows(await admin('checkpoints')).some((c) => c.id === nw.id), JSON.stringify(nw));
+    check('postes : renommage', (await admin('saveCheckpoint', { id: nw.id, name: 'Pavillon Nord', kind: 'space', active: true })).status === 200 && rows(await admin('checkpoints')).some((c) => c.id === nw.id && c.name === 'Pavillon Nord'));
+    await admin('saveCheckpoint', { id: nw.id, name: 'Pavillon Nord', kind: 'space', active: false });
+    check('postes : désactivé → absent des applis', !rows(await admin('checkpoints')).some((c) => c.id === nw.id));
+    check('postes : liste complète pour l’admin, inactifs compris', rows(await admin('allCheckpoints')).some((c) => c.id === nw.id && c.active === false));
+    check('postes : nom vide refusé', (await admin('saveCheckpoint', { name: '  ', kind: 'space', active: true })).status === 400);
+    const jr = rows(await admin('journey', { q: vt[0].code }));
+    check('parcours : un billet et ses passages', jr.length === 1 && jr[0].passages.length >= 2, JSON.stringify(jr).slice(0, 300));
+    check('parcours : recherche trop courte refusée', (await admin('journey', { q: 'a' })).status === 400);
+    await s.admin.query('delete from checkpoints where id = $1', [nw.id]);
   }
 
   // un visiteur ne lit ni n'écrit aucune table, et n'appelle pas les fonctions internes

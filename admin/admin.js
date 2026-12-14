@@ -47,6 +47,8 @@ const ICONS = {
   scan: 'M4 4h6v6H4Zm2 2v2h2V6Zm8-2h6v6h-6Zm2 2v2h2V6ZM4 14h6v6H4Zm2 2v2h2v-2Zm8-2h2v2h-2Zm2 2h2v2h-2Zm2-2h2v2h-2Zm-4 4h2v2h-2Zm4 0h2v2h-2Z',
   passages: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4Z',
   billets: 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a3 3 0 0 0 0 6v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a3 3 0 0 0 0-6Zm11 0v2h2V6Zm0 5v2h2v-2Zm0 5v2h2v-2Z',
+  parcours: 'M5 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6Zm14 12a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM8 6h8a4 4 0 0 1 0 8H8a2 2 0 0 0 0 4h8v2H8a4 4 0 0 1 0-8h8a2 2 0 0 0 0-4H8Z',
+  postes: 'M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7Zm0 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   appli: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm0 3v13h10V5Zm4 14.5a1 1 0 1 0 2 0 1 1 0 0 0-2 0Z',
   settings: 'M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z',
 };
@@ -61,10 +63,14 @@ const TAB_COLORS = {
   settings: ['#3d4a37', '#ffffff'],
   passages: ['#2e6b10', '#ffffff'],
   billets: ['#2e6b10', '#ffffff'],
+  parcours: ['#2e6b10', '#ffffff'],
+  postes: ['#2e6b10', '#ffffff'],
   appli: ['#2e6b10', '#ffffff'],
 };
 // rubriques du groupe « Contrôle des entrées », ouvertes à toute l'équipe
-const CTRL = { passages: 'Passages', billets: 'Billets émis', appli: 'Appli mobile' };
+const CTRL = { passages: 'Passages', billets: 'Billets émis', parcours: 'Parcours', postes: 'Postes', appli: 'Applis mobiles' };
+/** Rubriques de contrôle visibles : les postes sont réservés au superadmin. */
+const ctrlTabs = () => Object.fromEntries(Object.entries(CTRL).filter(([id]) => id !== 'postes' || isSuper()));
 const CTRL_COLOR = '#2e6b10';
 // une couleur par espace du salon
 const SPACE_COLORS = { hall: '#017bc8', agro: '#ff7400', produits: '#68bc02', betail: '#bc0182', filiere: '#5b1a80', engins: '#febf00', village: '#f40002', market: '#2e6b10' };
@@ -265,7 +271,7 @@ function syncLine() {
 }
 
 function render() {
-  const t = { ...tabs(), ...CTRL };
+  const t = { ...tabs(), ...ctrlTabs() };
   if (!t[view.tab]) view.tab = 'dash';
   const inCtrl = view.tab in CTRL;
   if (inCtrl) view.ctrlOpen = true;
@@ -282,7 +288,7 @@ function render() {
         <button class="nav-head" data-key="ctrl-head" data-ctrl-toggle aria-expanded="${view.ctrlOpen}" aria-controls="nav-ctrl" aria-current="false">${icon('control')}<span>Contrôle des entrées</span><i class="caret" aria-hidden="true"></i></button>
         <div class="nav-sub" id="nav-ctrl"${view.ctrlOpen ? '' : ' hidden'}>
           <a href="/controle-entree.html" target="_blank" rel="noopener" data-key="ctrl-scan">${icon('scan')}<span>Scanner</span><small aria-label="(nouvel onglet)">↗</small></a>
-          ${Object.entries(CTRL).map(([id, label]) => navButton(id, label)).join('')}
+          ${Object.entries(ctrlTabs()).map(([id, label]) => navButton(id, label)).join('')}
         </div>
       </div>`,
   );
@@ -888,6 +894,17 @@ function renderOrder() {
   if (!visitor && ACTIVE.includes(o.status) && !o.paidSum) exits.push(`<button class="plain" data-key="cancel" data-status="cancelled">Annuler (erreur, doublon)</button>`);
   if (!visitor && off && !o.paidSum) exits.push(`<button class="ghost" data-key="back" data-status="contacted">Remettre en cours</button><small>Reprend les emplacements s’ils sont encore libres, avec un nouveau délai de 7 jours.</small>`);
 
+  let team = '';
+  if (o.stands.length && o.quota != null) {
+    const teamUrl = o.teamToken && `${import.meta.env.VITE_SITE_URL || `${location.protocol}//${location.hostname}:5176`}/exposants/equipe?t=${o.teamToken}`;
+    team = `<div class="block team-block"><h3>Équipe</h3>
+      <p><b class="num">${o.members}/${o.quota}</b> badge${o.quota > 1 ? 's' : ''} · ${o.teamAt ? `équipe validée le ${when(o.teamAt)}` : 'équipe pas encore validée'}</p>
+      ${o.team.length ? `<ul class="team-list">${o.team.map((m) => `<li><b>${esc(m.first)} ${esc(m.last)}</b> <small>${esc(m.role)} · ${esc(m.phone)}</small></li>`).join('')}</ul>` : '<p class="hint">Aucun membre inscrit.</p>'}
+      <div class="row">${off ? '' : '<button class="ghost" data-key="team-link" data-teamlink>Envoyer le lien d’équipe</button>'}${teamUrl ? `<button class="plain" data-key="team-copy" data-teamcopy="${esc(teamUrl)}">Copier le lien</button>` : ''}</div>
+      ${isSuper() ? `<form class="extra-form" data-extra><label>Badges en plus <input name="n" type="number" min="0" max="20" step="1" value="${o.extra}" required /></label><button class="plain" data-key="extra">Enregistrer</button></form>` : ''}
+    </div>`;
+  }
+
   const link = o.payToken && `${import.meta.env.VITE_SITE_URL || `${location.protocol}//${location.hostname}:5176`}/paiement.html?t=${o.payToken}`;
   fill(
     box,
@@ -902,6 +919,7 @@ function renderOrder() {
     ${steps}
     ${pay}
     ${refund}
+    ${team}
     ${link ? `<p class="hint">Lien de paiement de l’exposant : <a href="${esc(link)}" target="_blank" rel="noopener">ouvrir</a></p>` : ''}
     <details class="more" open><summary><h3>Détail de la réservation</h3></summary>
     <table>${o.stands.map((s) => `<tr><td>${CATEGORIES[s.cat].label} ${s.id}<small>${SECTORS[s.sector]?.short ?? ''} · ${formatArea(Number(s.area))}</small></td><td class="num">${formatPrice(s.price)}</td></tr>`).join('')}
@@ -940,9 +958,14 @@ $('order-list').addEventListener('click', (e) => {
   if (innerWidth <= 1000) $('order-detail').scrollIntoView();
 });
 $('order-detail').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-status], [data-resend], [data-refund]');
+  const b = e.target.closest('[data-status], [data-resend], [data-refund], [data-teamlink], [data-teamcopy]');
   const o = data.orders.find((x) => x.id === view.order);
   if (!b || !o) return;
+  if ('teamlink' in b.dataset) {
+    if (!confirm(`Envoyer à ${who(o)} le mail avec le lien de son formulaire d’équipe ?`)) return;
+    return run(b, 'sendTeamLink', { id: o.id }, `${who(o)} : lien d’équipe envoyé par mail`);
+  }
+  if (b.dataset.teamcopy) return navigator.clipboard?.writeText(b.dataset.teamcopy).then(() => toast('Lien d’équipe copié.'), () => toast(b.dataset.teamcopy));
   if ('resend' in b.dataset) return run(b, 'resend', { id: o.id }, 'Renvoi terminé. Le résultat est affiché sous la réservation.');
   if (b.dataset.refund) return b.dataset.refund !== o.refund && run(b, 'refund', { id: o.id, refund: b.dataset.refund }, `${who(o)} : ${REFUND[b.dataset.refund].toLowerCase()}`);
   const { status } = b.dataset;
@@ -956,6 +979,11 @@ $('order-detail').addEventListener('click', (e) => {
 $('order-detail').addEventListener('submit', async (e) => {
   e.preventDefault();
   const o = data.orders.find((x) => x.id === view.order);
+  if ('extra' in e.target.dataset) {
+    const n = Number(e.target.elements.n.value);
+    if (!Number.isInteger(n) || n < 0 || n > 20) return toast('Badges en plus : de 0 à 20.');
+    return run(e.target.querySelector('button'), 'extraBadges', { id: o.id, n }, (out) => `${who(o)} : ${out.quota} badges au total`);
+  }
   const f = Object.fromEntries(new FormData(e.target));
   const amount = Number(f.amount);
   const rest = o.amount - o.paidSum;
@@ -1451,6 +1479,8 @@ async function renderControl() {
   const el = $(tab);
   if (!el.dataset.built) buildControl(tab, el);
   if (tab === 'appli') return renderAppli();
+  if (tab === 'parcours') return renderJourney();
+  if (tab === 'postes') return renderPostes();
   await loadEntries();
   if (!entries || view.tab !== tab) return;
   if (tab === 'passages') renderPassages();
@@ -1470,7 +1500,89 @@ function buildControl(tab, el) {
       <div id="bl-found"></div>
       <section class="ctl-section"><h2>Entrées visiteurs par jour</h2><div id="bl-days"></div></section>`;
   if (tab === 'appli') el.innerHTML = '<p class="card empty">Chargement…</p>';
+  if (tab === 'parcours')
+    el.innerHTML = `<div class="head"><div><h2>Parcours d’un billet ou d’un badge</h2><p class="hint">Tous les passages enregistrés : entrée principale et espaces, avec l’heure, le poste, l’agent et le résultat.</p></div></div>
+      <div class="searchrow"><label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><input id="journey-q" type="search" placeholder="Code du billet ou du badge, n° de réservation ou nom" aria-label="Chercher un billet ou un badge" autocomplete="off" /></label></div>
+      <div id="journey-list"><p class="card empty">Tapez un code, un n° de réservation ou un nom.</p></div>`;
+  if (tab === 'postes')
+    el.innerHTML = `<div class="head"><div><h2>Postes de contrôle</h2><p class="hint">L’entrée principale et les espaces proposés aux agents dans l’appli Espaces. Un poste désactivé disparaît des applis ; ses passages restent dans les parcours.</p></div></div>
+      <div id="cp-list"></div>
+      <form id="cp-new" class="card cp-new"><label>Nouvel espace <input name="name" maxlength="60" required placeholder="Nom de l’espace" /></label><button class="primary" data-key="cp-add">Ajouter</button></form>`;
 }
+
+// ---------- parcours d'un billet ou d'un badge ----------
+const RESULT_LABEL = { ok: 'Accepté', seen: 'Déjà passé', used: 'Déjà utilisé', not_checked: 'Pas contrôlé à l’entrée', expired: 'Expiré', not_yet: 'Pas valable ce jour', void: 'Annulé', replaced: 'Badge désactivé', unknown: 'Inconnu' };
+const RESULT_TONE = { ok: 'green', seen: 'orange' };
+let journeyTimer = 0;
+let journeyQ = '';
+async function renderJourney() {
+  const q = $('journey-q').value.trim();
+  if (q === journeyQ && $('journey-list').dataset.done) return;
+  journeyQ = q;
+  const box = $('journey-list');
+  delete box.dataset.done;
+  if (q.length < 2) return fill(box, '<p class="card empty">Tapez un code, un n° de réservation ou un nom.</p>');
+  let list;
+  try {
+    list = await api('journey', { q });
+  } catch (e) {
+    return fill(box, `<p class="card empty">${esc(e.message)}</p>`);
+  }
+  if (q !== $('journey-q').value.trim()) return;
+  box.dataset.done = '1';
+  fill(
+    box,
+    list.length
+      ? list
+          .map(
+            (j) => `<section class="card journey"><h3>${esc(j.holder || j.code)}</h3><p class="hint">${esc([j.kind === 'exhibitor' ? 'Badge exposant' : 'Billet visiteur', j.code, `réservation ${j.order}`].join(' · '))}${j.status !== 'paid' ? ` · <b>${esc(STATUS[j.status] ?? j.status)}</b>` : ''}</p>
+            ${j.passages.length ? `<table><thead><tr><th>Heure</th><th>Poste</th><th>Agent</th><th>Résultat</th></tr></thead><tbody>${j.passages
+              .map((p) => `<tr${p.cancelled ? ' class="cancelled"' : ''}><td>${when(p.at)}</td><td>${esc(p.checkpoint)}</td><td>${esc(p.agent ?? '')}</td><td><i class="res ${RESULT_TONE[p.result] ?? 'red'}">${RESULT_LABEL[p.result] ?? esc(p.result)}</i>${p.manual ? ' <small>manuel</small>' : ''}${p.cancelled ? ' <small>annulé</small>' : ''}</td></tr>`)
+              .join('')}</tbody></table>` : '<p class="hint">Aucun passage pour l’instant.</p>'}</section>`,
+          )
+          .join('')
+      : '<p class="card empty">Aucun billet ni badge trouvé.</p>',
+  );
+}
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'journey-q') return;
+  clearTimeout(journeyTimer);
+  journeyTimer = setTimeout(renderJourney, 300);
+});
+
+// ---------- postes de contrôle (superadmin) ----------
+let postes = null;
+async function renderPostes(force) {
+  if (!postes || force) postes = await api('allCheckpoints').catch((e) => (toast(e.message), null));
+  if (!postes || view.tab !== 'postes') return;
+  fill(
+    $('cp-list'),
+    `<ul class="rows cp-rows">${postes
+      .map(
+        (c) => `<li data-cp="${esc(c.id)}"><form class="cp-row" data-cp-form="${esc(c.id)}"><input name="name" value="${esc(c.name)}" maxlength="60" aria-label="Nom du poste" required />
+        <small>${c.kind === 'main' ? 'Entrée principale' : 'Espace'}</small>
+        ${c.kind === 'main' ? '<i class="st valid">Toujours actif</i>' : `<label class="check"><input type="checkbox" name="active"${c.active ? ' checked' : ''} /> Actif</label>`}
+        <button class="ghost small" data-key="cp-save-${esc(c.id)}">Enregistrer</button></form></li>`,
+      )
+      .join('')}</ul>`,
+  );
+}
+document.addEventListener('submit', async (e) => {
+  const f = e.target;
+  if (f.id !== 'cp-new' && !f.dataset.cpForm) return;
+  e.preventDefault();
+  const id = f.dataset.cpForm;
+  const cur = postes?.find((c) => c.id === id);
+  const body = { id, name: f.elements.name.value, kind: cur?.kind ?? 'space', active: cur?.kind === 'main' ? true : f.elements.active ? f.elements.active.checked : true };
+  try {
+    await api('saveCheckpoint', body);
+    toast(id ? 'Poste enregistré.' : 'Espace ajouté.');
+    if (!id) f.reset();
+    await renderPostes(true);
+  } catch (err) {
+    toast(err.message);
+  }
+});
 
 function renderPassages() {
   const e = entries;

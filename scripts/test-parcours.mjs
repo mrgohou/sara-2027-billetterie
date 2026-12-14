@@ -749,6 +749,7 @@ async function controle(browser) {
     const errors = [];
     page.on('pageerror', (x) => errors.push(x.message));
     page.on('console', (m) => m.type() === 'error' && !/401|Failed to load resource/.test(m.text()) && errors.push(m.text()));
+    page.on('dialog', (d) => d.accept());
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const photo = await page.screenshot({ type: 'jpeg', quality: 70, clip: { x: 0, y: 0, width: 160, height: 200 } });
     const badge = (await local.admin.query(`insert into team_members (order_id, last_name, first_name, phone, role, photo, badge_code)
@@ -807,6 +808,29 @@ async function controle(browser) {
     check('recherche : l’équipe et ses photos', await until(() => document.querySelectorAll('#search-results [data-member] img').length === 1));
     await page.click('#search-results [data-member]');
     check('recherche : passage à la main enregistré', await until(() => /DÉJÀ SCANNÉ|BADGE RECONNU/.test(document.querySelector('#result .verdict').textContent)) && (await local.admin.query('select count(*)::int n from scans where manual')).rows[0].n === 1);
+    // espace admin : parcours d'un billet, postes, équipe d'une réservation
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.goto(url);
+    await until(() => !document.getElementById('app').hidden && !!document.querySelector('[data-ctrl-toggle]'));
+    if (await page.$eval('[data-ctrl-toggle]', (b) => b.getAttribute('aria-expanded') !== 'true')) await page.click('[data-ctrl-toggle]');
+    await page.click('[data-tab="parcours"]');
+    await until(() => !!document.getElementById('journey-q'));
+    await page.type('#journey-q', ticket);
+    check('Parcours : le billet et ses passages', await until(() => document.querySelectorAll('#journey-list tbody tr').length >= 2 && /Hall International/.test(document.getElementById('journey-list').textContent) && /Entrée principale/.test(document.getElementById('journey-list').textContent)));
+    check('Parcours : résultat coloré', await page.evaluate(() => !!document.querySelector('#journey-list .res.orange') && !!document.querySelector('#journey-list .res.green')));
+    await page.screenshot({ path: path.join(OUT, '63-admin-parcours.png') });
+    await page.click('[data-tab="postes"]');
+    check('Postes : les 9 postes', await until(() => document.querySelectorAll('#postes [data-cp]').length === 9));
+    await page.type('#cp-new [name="name"]', 'Pavillon Nord');
+    await page.click('#cp-new button');
+    check('Postes : ajout d’un espace', await until(() => document.querySelectorAll('#postes [data-cp]').length === 10));
+    await page.screenshot({ path: path.join(OUT, '64-admin-postes.png') });
+    const agro = (await local.admin.query('select code from orders where id = $1', [eid])).rows[0].code;
+    await page.goto(`${url}/#${agro}`);
+    check('Fiche : bloc Équipe avec quota et membres', await until(() => /1\/\d+ badges?/.test(document.getElementById('order-detail').textContent) && /Awa Koné/.test(document.getElementById('order-detail').textContent) && !!document.querySelector('[data-teamlink]')));
+    await page.click('[data-teamlink]');
+    check('Fiche : lien d’équipe renvoyé', await until(() => /lien d’équipe/i.test(document.getElementById('toast').textContent)));
+    await page.screenshot({ path: path.join(OUT, '65-admin-equipe.png') });
     check('ancienne adresse : renvoie vers l’Entrée principale', await page.goto(`${url}/controle.html`).then(() => until(() => location.pathname === '/controle-entree.html')));
     check('aucune erreur de page', errors.length === 0, errors.join(' | '));
     await page.close();

@@ -520,3 +520,25 @@ td:last-child { text-align: right; white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .steps-list { display: grid; gap: 6px; padding-left: 20px; }
 .ctl-section .warnbox, #appli .warnbox { margin-bottom: 4px; }
+
+/* ---------- parcours, postes, équipe ---------- */
+.journey { display: grid; gap: 8px; margin-bottom: 12px; }
+.journey h3, .journey p { margin: 0; }
+.journey table { width: 100%; }
+.journey th { text-align: left; font-size: 13px; color: var(--soft); font-weight: 600; }
+.journey tr.cancelled td { text-decoration: line-through; color: var(--soft); }
+.res { font-style: normal; font-weight: 700; padding: 2px 8px; border-radius: 999px; font-size: 13px; white-space: nowrap; }
+.res.green { background: #e1f2d3; color: #24560a; }
+.res.orange { background: #fdecc2; color: #6b4800; }
+.res.red { background: #fbdcdc; color: #8a1616; }
+.cp-rows li { padding: 8px 0; }
+.cp-row { display: grid; grid-template-columns: minmax(160px, 1fr) auto auto auto; gap: 10px; align-items: center; }
+.cp-row small { color: var(--soft); }
+.cp-row .check { display: flex; gap: 6px; align-items: center; }
+.cp-new { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 12px; }
+.cp-new label { flex: 1; min-width: 200px; }
+.team-block .team-list { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.team-block .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.extra-form { display: flex; gap: 8px; align-items: end; }
+.extra-form input { width: 80px; }
+@media (max-width: 640px) { .cp-row { grid-template-columns: 1fr auto; } }

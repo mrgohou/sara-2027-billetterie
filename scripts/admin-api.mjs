@@ -269,6 +269,49 @@ export function adminApi(db, mailer, origin) {
     async checkpoints() {
       return (await db.query('select id, name, kind from checkpoints where active order by position')).rows;
     },
+    /** Tous les postes, inactifs compris : écran « Postes » de l'espace admin. */
+    async allCheckpoints() {
+      return (await db.query('select id, name, kind, active, position from checkpoints order by position, name')).rows;
+    },
+    /** Ajout ou modification d'un poste. L'entrée principale reste active et de type « main ». */
+    async saveCheckpoint({ id, name, kind, active }) {
+      const label = String(name ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
+      need(label, 'Donnez un nom au poste.');
+      need(['main', 'space'].includes(kind), 'Type de poste inconnu.');
+      if (id) {
+        const cur = (await db.query('select kind from checkpoints where id = $1', [id])).rows[0];
+        need(cur, 'Poste introuvable.', 404);
+        need(id !== 'main' || (active !== false && kind === 'main'), 'L’entrée principale reste active et ne change pas de type.');
+        need(id === 'main' || kind === 'space', 'Il n’y a qu’une entrée principale.');
+        await db.query('update checkpoints set name = $2, active = $3 where id = $1', [id, label, active !== false]);
+        return { id };
+      }
+      need(kind === 'space', 'Il n’y a qu’une entrée principale.');
+      const slug = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'poste';
+      let nid = slug;
+      for (let k = 2; (await db.query('select 1 from checkpoints where id = $1', [nid])).rows.length; k++) nid = `${slug}-${k}`;
+      await db.query(`insert into checkpoints (id, name, kind, active, position) values ($1, $2, 'space', $3, (select coalesce(max(position), 0) + 1 from checkpoints))`, [nid, label, active !== false]);
+      return { id: nid };
+    },
+    /** Parcours d'un billet ou d'un badge : par code, n° de réservation ou nom. */
+    async journey({ q }) {
+      const query = String(q ?? '').trim().slice(0, 60);
+      need(query.length >= 2, 'Tapez au moins 2 caractères.');
+      return (await db.query('select journey($1) j', [query])).rows[0].j ?? [];
+    },
+    /** Renvoie au client le mail de réservation, qui porte le lien du formulaire d'équipe. */
+    async sendTeamLink({ id }, { order }) {
+      await order(id);
+      await db.query(`insert into mails (order_id, kind, recipient) values ($1, 'booked', 'client')`, [id]);
+      mailer.flush();
+    },
+    /** Badges accordés en plus du quota de la surface. */
+    async extraBadges({ id, n }, { order }) {
+      need(Number.isInteger(n) && n >= 0 && n <= 20, 'Badges en plus : un nombre entier de 0 à 20.');
+      await order(id);
+      await db.query('update orders set extra_badges = $2 where id = $1', [id, n]);
+      return { quota: (await db.query('select team_quota($1) q', [id])).rows[0].q };
+    },
     /** Exposant sans badge lisible : recherche par entreprise, n° de réservation ou nom d'un membre. */
     async searchBadges({ q }) {
       const query = String(q ?? '').trim().slice(0, 60);
@@ -351,7 +394,7 @@ export function adminApi(db, mailer, origin) {
       return { code: rows[0].code };
     },
   };
-  const SUPER_ONLY = new Set(['unscan', 'block', 'catalog', 'mail', 'payment', 'createUser', 'assign', 'rename', 'resetPassword', 'setActive', 'directSale']);
+  const SUPER_ONLY = new Set(['unscan', 'saveCheckpoint', 'extraBadges', 'allCheckpoints', 'block', 'catalog', 'mail', 'payment', 'createUser', 'assign', 'rename', 'resetPassword', 'setActive', 'directSale']);
   const BIG = new Set(['payment']); // image du QR code
   const DB_ERRORS = {
     stand_unavailable: 'Cet emplacement vient d’être pris ou retiré de la vente.',
