@@ -105,11 +105,11 @@ Hébergement prévu : **Render** (HTTPS automatique, fichier `render.yaml`) et *
 3. **Serveur** : sur render.com, New → Blueprint, choisir le dépôt. Remplir les réglages demandés (liste commentée dans `.env.en-ligne.example`) :
    - `DATABASE_URL` : l'adresse Session pooler ;
    - `ADMIN_URL` et `VITE_SUPABASE_URL` : l'adresse du service (`https://sara-2027.onrender.com`, ou votre nom de domaine) ;
-   - `SITE_URL` et `VITE_SITE_URL` : l'adresse du site client ;
+   - `SITE_URL` et `VITE_SITE_URL` : l'adresse du site client ; sans nom de domaine, la même que `ADMIN_URL` ;
    - `SUPERADMIN_PASSWORD` : le mot de passe du superadmin en ligne (12 caractères ou plus). Le mot de passe de cet ordinateur ne marche pas en ligne ;
    - `CINETPAY_API_KEY` et `CINETPAY_API_PASSWORD`.
 4. Au premier démarrage, le serveur crée les tables, les emplacements et le superadmin. Il refuse de démarrer sans `SUPERADMIN_PASSWORD`.
-5. **Noms de domaine** (facultatif) : brancher les deux noms sur le même service Render. Le nom de `SITE_URL` affiche le site client, l'autre l'espace admin. Sans nom de domaine, l'adresse Render affiche l'espace admin, et le site client peut être hébergé ailleurs (`dist/`).
+5. **Adresses** : sur l'adresse du service, `/` accueille le visiteur (choix visiteur ou exposant), `/visiteurs` et `/exposants` sont les deux sites, `/exposants/equipe` le formulaire d'équipe des exposants, `/admin/` l'espace admin. Les applis de contrôle restent à la racine (`/controle.html`…), pour que celles déjà installées continuent de marcher. **Noms de domaine** (facultatif) : brancher le nom du site (`SITE_URL`) sur le même service Render ; il n'affiche que le site.
 6. **Ensuite** : se connecter à l'espace admin, régler la messagerie, créer les comptes des agents, puis installer l'appli de contrôle sur leurs téléphones (rubrique « Appli mobile »). Dans l'espace marchand CinetPay, ajouter l'adresse du serveur aux adresses autorisées.
 
 **Offre gratuite de Render** (`plan: free`, réglage par défaut) : le service s'endort après 15 minutes sans visite et met une minute à se réveiller. Pour l'éviter, créer une tâche gratuite sur cron-job.org qui ouvre `https://<adresse du service>/sante` toutes les 10 minutes. Render bloque aussi l'envoi de mails sur les ports 25, 465 et 587 : dans l'espace admin, régler la messagerie sur le port **2525** (proposé par Brevo, SendGrid, Mailgun). Passer en `starter` (7 $/mois) supprime ces deux limites.

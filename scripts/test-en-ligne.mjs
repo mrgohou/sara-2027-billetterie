@@ -17,6 +17,7 @@ const check = (label, ok, detail = '') => {
 };
 
 await build({ configFile: path.join(ROOT, 'vite.admin.config.js'), logLevel: 'warn' });
+await build({ root: ROOT, logLevel: 'warn' }); // site client (dist), servi aussi par ce serveur
 const DB_PORT = 5507;
 const PORT = 5508;
 const cluster = new EmbeddedPostgres({ databaseDir: fs.mkdtempSync(path.join(os.tmpdir(), 'sara-en-ligne-')), port: DB_PORT, user: 'postgres', password: 'local', persistent: false, initdbFlags: ['--encoding=UTF8', '--locale=C'], onLog: () => {}, onError: () => {} });
@@ -56,8 +57,20 @@ try {
   check('santé', (await ask('/sante')).text === 'ok');
 
   console.log('Pages');
-  const home = await ask('/');
-  check('espace admin servi', home.status === 200 && /Espace admin/.test(home.text) && home.headers['x-frame-options'] === 'DENY');
+  const home = await ask('/admin/');
+  check('espace admin servi sur /admin/', home.status === 200 && /Espace admin/.test(home.text) && home.headers['x-frame-options'] === 'DENY');
+  check('/admin mène à /admin/', [301, 302, 308].includes((await ask('/admin')).status));
+  if (fs.existsSync(path.join(ROOT, 'dist/index.html'))) {
+    for (const p of ['/', '/visiteurs', '/visiteurs/', '/exposants', '/exposants/']) {
+      const r = await ask(p);
+      check(`${p} : accueil du site`, r.status === 200 && /id="route"/.test(r.text) && !/Espace admin/.test(r.text), r.status);
+    }
+    const team = await ask('/exposants/equipe?t=abc');
+    check('/exposants/equipe : formulaire d’équipe', team.status === 200 && /Mon équipe/.test(team.text));
+    check('/paiement.html : lien de paiement', (await ask('/paiement.html')).status === 200);
+    const siteAsset = (await ask('/visiteurs')).text.match(/\/assets\/[^"]+\.js/)?.[0];
+    check('fichiers du site trouvés', siteAsset && (await ask(siteAsset)).status === 200);
+  }
   const ctl = await ask('/controle.html');
   check('appli de contrôle servie', ctl.status === 200 && /controle\.webmanifest/.test(ctl.text) && /camera=\(self\)/.test(ctl.headers['permissions-policy']));
   check('manifeste de l’appli', (await ask('/controle.webmanifest')).headers['content-type'] === 'application/manifest+json');

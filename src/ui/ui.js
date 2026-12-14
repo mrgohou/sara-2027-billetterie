@@ -30,6 +30,15 @@ const AREAS = [
   { id: 'l', label: 'Plus de 20 m²', match: (a) => a > 20 },
 ];
 
+/** Adresse de chaque site. */
+export const ROUTE_PATHS = { visit: '/visiteurs', expo: '/exposants' };
+
+/** Parcours imposé par l'adresse : /visiteurs → visit, /exposants → expo, sinon null (accueil). */
+export function routeFromPath(pathname) {
+  const m = /^\/(visiteurs|exposants)\/?$/.exec(pathname);
+  return m ? (m[1] === 'visiteurs' ? 'visit' : 'expo') : null;
+}
+
 export class UI {
   constructor(handlers) {
     this.h = handlers;
@@ -277,31 +286,43 @@ export class UI {
       dialog.addEventListener('click', (e) => {
         const b = e.target.closest('[data-route]');
         if (!b) return;
+        e.preventDefault(); // lien vers le site du parcours : on y passe sans recharger le salon
         dialog.close();
+        history.pushState(null, '', ROUTE_PATHS[b.dataset.route]);
         this.applyRoute(b.dataset.route, true);
       });
     }
     dialog.showModal(); // entrée animée en CSS
   }
 
-  /** Ouvre un seul parcours : visiteur (entrées, promenade) ou exposant (stands). L'autre onglet est fermé. */
+  /** Ouvre un seul parcours : visiteur (entrées, promenade) ou exposant (stands). L'onglet de l'autre parcours est caché. */
   applyRoute(route, animate) {
     this.route = route;
     document.body.dataset.route = route;
-    for (const id of ['visit', 'expo']) {
-      const tab = $(`tab-${id}`);
-      tab.disabled = id !== route;
-      tab.title = id === route ? '' : id === 'visit' ? 'Réservé aux visiteurs' : 'Réservé aux exposants';
-    }
+    for (const id of ['visit', 'expo']) $(`tab-${id}`).hidden = id !== route;
     this.showTab(route);
     this.h.onRoute?.(route);
     if (animate) gsap.fromTo($('panel'), { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.5, ease: 'expo.out', clearProps: 'opacity,transform', delay: 0.1 });
     $(`tab-${route}`).focus({ preventScroll: true });
   }
 
+  /** Retour arrière du navigateur entre l'accueil et les deux sites : suit l'adresse. */
+  followPath() {
+    const route = routeFromPath(location.pathname);
+    if (route) {
+      if ($('route').open) $('route').close();
+      this.applyRoute(route, false);
+    } else {
+      this.route = null;
+      delete document.body.dataset.route;
+      this.askRoute();
+    }
+  }
+
   /** « Changer de profil » : revient à l'écran d'accueil. */
   changeRoute() {
     this.route = null;
+    history.pushState(null, '', '/');
     delete document.body.dataset.route;
     this.askRoute();
   }

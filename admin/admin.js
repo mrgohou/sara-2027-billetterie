@@ -888,7 +888,7 @@ function renderOrder() {
   if (!visitor && ACTIVE.includes(o.status) && !o.paidSum) exits.push(`<button class="plain" data-key="cancel" data-status="cancelled">Annuler (erreur, doublon)</button>`);
   if (!visitor && off && !o.paidSum) exits.push(`<button class="ghost" data-key="back" data-status="contacted">Remettre en cours</button><small>Reprend les emplacements s’ils sont encore libres, avec un nouveau délai de 7 jours.</small>`);
 
-  const link = o.payToken && `${location.protocol}//${location.hostname}:5176/paiement.html?t=${o.payToken}`;
+  const link = o.payToken && `${import.meta.env.VITE_SITE_URL || `${location.protocol}//${location.hostname}:5176`}/paiement.html?t=${o.payToken}`;
   fill(
     box,
     `<div class="detail-head"><div><h2>${esc(who(o))}</h2><p>${o.company ? `${esc(o.first)} ${esc(o.last)}${o.species ? ` · ${esc(o.species)}` : ''}` : 'Visiteur'}${o.channel === 'direct' ? ' · <b>hors vente</b>' : ''}</p></div>${statusChip(o)}</div>

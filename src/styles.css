@@ -168,7 +168,7 @@ body[data-route='visit'] #plan2d-btn { display: none; }
 #route h2 { font-size: 30px; }
 #route-lead { margin: 8px 0 24px; font-size: 17px; color: var(--soft); }
 .route-ctas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
-.cta { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 12px; min-height: 76px; padding: 14px 16px; border: 0; border-radius: var(--leaf); color: #fff; text-align: left; box-shadow: 0 6px 16px rgb(24 48 20 / 0.18); transition: background 0.18s, transform 0.12s, box-shadow 0.18s; }
+.cta { display: grid; text-decoration: none; grid-template-columns: 40px 1fr; align-items: center; gap: 12px; min-height: 76px; padding: 14px 16px; border: 0; border-radius: var(--leaf); color: #fff; text-align: left; box-shadow: 0 6px 16px rgb(24 48 20 / 0.18); transition: background 0.18s, transform 0.12s, box-shadow 0.18s; }
 .cta:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgb(24 48 20 / 0.24); }
 .cta:active { transform: scale(0.98); }
 .cta svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

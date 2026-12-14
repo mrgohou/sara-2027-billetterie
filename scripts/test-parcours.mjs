@@ -115,7 +115,8 @@ async function desktop(browser, url) {
   await advance(0.5);
   check('parcours visiteur : onglet Visiter', !(await page.$eval('#route', (e) => e.open)) && (await page.$eval('#tab-visit', (e) => e.getAttribute('aria-selected'))) === 'true');
   check('le panneau apparaît après le choix', await page.$eval('#panel', (e) => getComputedStyle(e).display !== 'none'));
-  check('visiteur : onglet Exposer fermé', await page.$eval('#tab-expo', (e) => e.disabled));
+  check('visiteur : onglet Exposer caché', await page.$eval('#tab-expo', (e) => e.hidden));
+  check('le choix mène au site des visiteurs', await page.evaluate(() => location.pathname === '/visiteurs'));
   await shot('03-plan-general.png');
 
   // entrées visiteurs
@@ -189,7 +190,7 @@ async function desktop(browser, url) {
   check('changer de profil : écran de choix', await page.$eval('#route', (e) => e.open));
   await page.click('[data-route="expo"]');
   await advance(0.6);
-  check('exposant : onglet Visiter fermé', await page.$eval('#tab-visit', (e) => e.disabled) && (await page.$eval('#tab-expo', (e) => e.getAttribute('aria-selected'))) === 'true');
+  check('exposant : onglet Visiter caché', await page.$eval('#tab-visit', (e) => e.hidden) && (await page.evaluate(() => location.pathname === '/exposants')) && (await page.$eval('#tab-expo', (e) => e.getAttribute('aria-selected'))) === 'true');
   check('8 espaces d’exposition', (await page.$$eval('#spaces [data-space]', (l) => l.map((b) => b.dataset.space).join())) === 'hall,agro,produits,betail,filiere,engins,village,market');
   await shot('04e-exposer-espaces.png');
 
@@ -270,6 +271,19 @@ async function desktop(browser, url) {
   check('libéré au bout du délai', await page.evaluate((id) => window.__sara.byId.get(id).status === 'free', best));
   check('aucune erreur de page', t.errors.length === 0, t.errors.join(' | '));
   await page.close();
+}
+
+/** Les deux sites : /visiteurs et /exposants arrivent directement sur leur parcours, sans écran de choix. */
+async function sites(browser, url) {
+  console.log('Deux sites');
+  for (const [path_, route, other] of [['visiteurs', 'visit', 'expo'], ['exposants', 'expo', 'visit']]) {
+    const t = await open(browser, `${url}${path_}`, { width: 1280, height: 720 }, true);
+    await t.advance(1.5);
+    check(`/${path_} : pas d’écran de choix`, !(await t.page.$eval('#route', (e) => e.open)));
+    check(`/${path_} : son onglet seul`, (await t.page.$eval(`#tab-${route}`, (e) => !e.hidden && e.getAttribute('aria-selected') === 'true')) && (await t.page.$eval(`#tab-${other}`, (e) => e.hidden)));
+    check(`/${path_} : aucune erreur de page`, t.errors.length === 0, t.errors.join(' | '));
+    await t.page.close();
+  }
 }
 
 async function keyboard(browser, url) {
@@ -734,7 +748,7 @@ for (let i = 0; i < 40 && !browser; i++) {
 if (!browser) throw new Error('Edge n’a pas démarré');
 const only = process.argv[2];
 try {
-  for (const run of [desktop, keyboard, mobile, online, cinetpay, admin]) if (!only || run.name === only) await run(browser, server.resolvedUrls.local[0]);
+  for (const run of [desktop, sites, keyboard, mobile, online, cinetpay, admin]) if (!only || run.name === only) await run(browser, server.resolvedUrls.local[0]);
 } finally {
   await browser.close();
   await server.close();

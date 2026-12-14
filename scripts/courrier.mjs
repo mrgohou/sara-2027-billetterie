@@ -48,7 +48,7 @@ export function compose(o, mail, { adminUrl = '', siteUrl = '', adminEmail = '' 
   const rest = o.amount - o.paidSum;
   const spaces = [...new Set(o.stands.map((s) => SECTORS[s.sector]?.short).filter(Boolean))].join(', ');
   const link = `${siteUrl}/paiement.html?t=${o.payToken}`;
-  const adminLink = `${adminUrl}/#${o.code}`;
+  const adminLink = `${adminUrl}/admin/#${o.code}`;
   // formulaire d'équipe : un lien secret par réservation d'emplacements
   const teamLink = o.teamToken && `${siteUrl}/exposants/equipe?t=${o.teamToken}`;
   const teamButton = teamLink && ['Inscrire mon équipe', teamLink];

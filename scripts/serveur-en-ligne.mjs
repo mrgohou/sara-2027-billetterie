@@ -1,12 +1,13 @@
 // Serveur en ligne du SARA 2027 : un seul programme Node, derrière le HTTPS de l'hébergeur.
 // Il sert l'espace admin et l'appli de contrôle (dist-admin), les appels du site client et de CinetPay,
 // et envoie les mails. La base est le PostgreSQL d'un projet Supabase (ou tout PostgreSQL 15+).
-// Le site client (dist) est servi aussi quand on lui donne son propre nom de domaine (SITE_URL).
+// Le site client (dist) est servi sur la même adresse, ou sur son propre nom de domaine (SITE_URL).
 //
 // Réglages (variables d'environnement, jamais dans le code) :
 //   DATABASE_URL         adresse de la base, avec son mot de passe
-//   ADMIN_URL            adresse publique de ce serveur, en https (espace admin et appli de contrôle)
-//   SITE_URL             adresse publique du site client
+//   ADMIN_URL            adresse publique de ce serveur, en https : espace admin sur /admin/, applis de contrôle
+//                        à la racine (/controle.html…), et site client sur / , /visiteurs et /exposants
+//   SITE_URL             adresse publique du site client (la même que ADMIN_URL tant qu'il n'a pas son nom de domaine)
 //   SUPERADMIN_PASSWORD  mot de passe du superadmin, lu une seule fois : à la création de la base
 //   CINETPAY_API_KEY, CINETPAY_API_PASSWORD   paiement en ligne (sans eux : paiement simulé, à éviter en ligne)
 //   PORT                 port d'écoute donné par l'hébergeur (10000 par défaut)
@@ -46,14 +47,17 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-/** Fichiers d'un dossier construit par Vite. Rien en dehors du dossier ; index.html pour « / ». */
+/**
+ * Fichiers d'un dossier construit par Vite. Rien en dehors du dossier ; index.html pour « / ».
+ * `as` : chemin du fichier à servir à la place de celui de l'adresse (pages des deux sites).
+ */
 function staticFiles(dir, extra = {}) {
   const root = path.resolve(dir);
-  return async (req, res) => {
+  return async (req, res, as) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-    let rel;
+    let rel = as;
     try {
-      rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      rel ??= decodeURIComponent(new URL(req.url, 'http://x').pathname);
     } catch {
       return false;
     }
@@ -123,11 +127,22 @@ export async function startOnline(env = process.env) {
       }
       if (await core.handle(req, res)) return;
       const host = req.headers.host;
+      const pathname = new URL(req.url, 'http://x').pathname;
+      // pages du site : accueil, /visiteurs, /exposants et le formulaire d'équipe (même page, parcours choisi par l'adresse)
+      const page = pathname === '/' || /^\/(visiteurs|exposants)(\/.*)?$/.test(pathname)
+        ? /^\/exposants\/equipe\/?$/.test(pathname) ? '/equipe.html' : '/index.html'
+        : null;
       if (host === siteHost && siteHost !== adminHost) {
-        if (siteFiles && (await siteFiles(req, res))) return;
+        if (siteFiles && (await siteFiles(req, res, page ?? undefined))) return;
       } else {
         if (req.url.startsWith('/api')) return core.adminApi(req, res, () => res.writeHead(404).end());
-        if (await adminFiles(req, res)) return;
+        // espace admin sur /admin/ ; les applis de contrôle restent à la racine (déjà installées sur les téléphones)
+        if (pathname === '/admin') return res.writeHead(301, { Location: '/admin/', ...common }).end();
+        if (pathname === '/admin/' && (await adminFiles(req, res, '/index.html'))) return;
+        if (page && siteFiles && (await siteFiles(req, res, page))) return;
+        if (pathname !== '/' && pathname !== '/index.html' && (await adminFiles(req, res))) return;
+        // fichiers du site (paiement.html, assets/, modèles 3D…), cherchés après ceux de l'espace admin
+        if (siteFiles && (await siteFiles(req, res))) return;
       }
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...common }).end('Page introuvable');
     } catch (e) {

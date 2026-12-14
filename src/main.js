@@ -16,7 +16,7 @@ import { installModels } from './scene/models.js';
 import { PostFX } from './scene/postfx.js';
 import { Director } from './camera/director.js';
 import { Cursor } from './ui/cursor.js';
-import { UI } from './ui/ui.js';
+import { UI, routeFromPath } from './ui/ui.js';
 import { Cart } from './ui/cart.js';
 import { Sound } from './ui/sound.js';
 import { Plan2D } from './ui/plan2d.js';
@@ -516,8 +516,13 @@ async function boot() {
     // fin de l'intro : exposant ou visiteur ? Le panneau n'apparaît qu'après ce choix.
     if (mode !== 'intro' && !routeAsked) {
       routeAsked = true;
-      ui.askRoute();
+      const route = routeFromPath(location.pathname);
+      if (route) ui.applyRoute(route, false);
+      else ui.askRoute();
     }
+  });
+  addEventListener('popstate', () => {
+    if (routeAsked) ui.followPath();
   });
 
   function showStates() {
