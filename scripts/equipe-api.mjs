@@ -48,7 +48,10 @@ export function equipeApi(db, mailer) {
       const f = failures.get(ip);
       if (f && f.n >= TRIES && f.until > Date.now()) throw new Refus('Trop d’essais. Réessayez dans 15 minutes.', 429);
       const code = String(order ?? '').trim().toUpperCase().slice(0, 30);
-      const who = String(contact ?? '').replace(/\s/g, '').toLowerCase().slice(0, 120);
+      const raw = String(contact ?? '').replace(/\s/g, '').toLowerCase().slice(0, 120);
+      // téléphone tapé à l'ivoirienne (07 07 00 00 01) : comparé au numéro enregistré (+2250707000001)
+      const digits = raw.replace(/[.-]/g, '');
+      const who = /^0\d{9}$/.test(digits) ? `+225${digits}` : raw;
       const { rows } = who
         ? await db.query(`select team_token from orders where upper(code) = $1 and team_token is not null
             and (lower(email) = $2 or regexp_replace(phone, '\\s', '', 'g') = $2)`, [code, who])

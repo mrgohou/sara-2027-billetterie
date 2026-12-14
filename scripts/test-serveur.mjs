@@ -528,6 +528,7 @@ try {
     const f = await team('find', { order: ord.code.toLowerCase(), contact: ' AWA@example.com ' });
     check('formulaire : retrouvé par n° de réservation et e-mail', f.status === 200 && f.token === ord.team_token && f.info.order.code === ord.code, JSON.stringify(f));
     check('formulaire : retrouvé par n° et téléphone', (await team('find', { order: ord.code, contact: '+225 07 00 00 00 00' })).token === ord.team_token);
+    check('formulaire : retrouvé avec le téléphone tapé « 07 00 00 00 00 »', (await team('find', { order: ord.code, contact: '07 00 00 00 00' }, '10.0.0.9')).token === ord.team_token);
     const tries = [];
     for (let i = 0; i < 6; i++) tries.push((await team('find', { order: ord.code, contact: 'autre@example.com' }, '10.0.0.9')).status);
     check('formulaire : 5 refus puis pause de 15 minutes', tries.slice(0, 5).every((x) => x === 404) && tries[5] === 429, tries.join());
@@ -579,6 +580,7 @@ try {
     await s.admin.query(`update orders set status = 'paid' where id = $1`, [id]);
     await s.admin.query('delete from team_members where order_id = $1', [id]);
     await s.admin.query(`delete from mails where order_id = $1 and kind = 'badges'`, [id]);
+    check('membres effacés : leurs passages restent tracés', (await s.admin.query('select count(*)::int n from scans where ticket_code = $1', [koneCode])).rows[0].n >= 2);
     // espace admin : équipe d'une réservation, lien d'équipe, badges en plus
     const mailsBooked = async () => (await s.admin.query(`select count(*)::int n from mails where order_id = $1 and kind = 'booked' and recipient = 'client'`, [id])).rows[0].n;
     const b0 = await mailsBooked();
