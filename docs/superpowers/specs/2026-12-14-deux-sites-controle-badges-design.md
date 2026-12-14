@@ -20,10 +20,10 @@ Le SARA 2027 accueille deux publics qui n'ont rien à faire ensemble sur le site
    - un QR par personne et par jour (modèle actuel conservé) ;
    - au contrôle, l'agent voit toutes les informations de la commande ;
    - une seule entrée principale par billet.
-3. **Formulaire d'équipe exposant** : il produit un badge nominatif par membre (photo, QR unique, entreprise).
+3. **Formulaire d'équipe exposant** : il produit un badge nominatif par membre (photo, code à points SARA unique, entreprise).
 4. **Deux applis de contrôle** : **Entrée principale** et **Entrée des espaces**.
 5. **Traçabilité** : chaque scan est enregistré (billet ou badge, poste, agent, heure, résultat), et l'historique des passages s'affiche au scan.
-6. **QR des badges exposants** : ils n'ont de sens que pour l'appli de contrôle.
+6. **Code des badges exposants** : un code à points propre au SARA, que seules les applis de contrôle savent lire.
 
 ## 3. Hors champ
 
@@ -54,16 +54,19 @@ Le SARA 2027 accueille deux publics qui n'ont rien à faire ensemble sur le site
 | Photos | Réduites dans le navigateur (JPEG, environ 400×500 px, ≤ 40 Ko), rangées dans la base | Stockage de fichiers Supabase : clé secrète de plus, rien en local. Disque Render : effacé au redémarrage |
 | Contenu du QR | Un code aléatoire sans signification ; les informations viennent du serveur au scan | Informations en clair dans le QR : lisibles par tout téléphone, falsifiables |
 
-### QR des badges « illisibles » ailleurs
+### Code des badges : le « code à points SARA » (choix de l'organisateur après essai)
 
-Un QR reste un QR : tout lecteur peut en extraire les caractères. Ce qu'on garantit, c'est qu'ils ne **signifient rien** hors de l'appli de contrôle :
+Les badges exposants ne portent **pas de QR code**. Ils portent un code propre au SARA, qu'aucune application du commerce ne sait lire. Seules les applis de contrôle le décodent. Un essai a été fait le 14 décembre 2026 sur des photos simulées : 20 lectures sur 20, même en biais, flou et mal éclairé. Le code de l'essai est dans `essais/codes/codes.js`, non versionné, et sert de point de départ.
 
-- le contenu est une suite aléatoire de 26 caractères (128 bits), sans préfixe SARA, sans lien web, sans nom ;
-- seul le serveur sait à qui elle correspond, et il ne répond qu'à un agent connecté dans l'appli de contrôle ;
-- le code n'est pas imprimé en clair sur le badge, contrairement aux billets visiteurs ;
-- les badges n'ont pas de code-barres de secours.
-
-Un autre appareil ne verra donc qu'une suite de caractères inutilisable.
+- **Grille** de 15 × 15 cases.
+- **Repères** : 4 gros disques de 3 × 3 cases dans les coins. Celui en haut à gauche est un anneau, ce qui donne le sens de lecture.
+- **Données** : sur les 189 autres cases, un gros point vaut 1 et un petit point vaut 0. Le badge montre donc une grille de points régulière, sans signe lisible.
+- **Contenu** : 10 octets aléatoires (80 bits), plus 12 octets de correction Reed-Solomon. Le code reste lisible même si environ un quart des points est abîmé.
+- Une suite de 80 bits ne se devine pas. De plus, seul le serveur sait à qui elle correspond, et il ne répond qu'à un agent connecté.
+- Ni le code en clair ni un code-barres ne sont imprimés sur le badge.
+- En secours, l'agent peut chercher l'exposant par son nom (voir 7.8).
+- Les **billets visiteurs** gardent leur QR code et leur code-barres actuels.
+- Les applis de contrôle essaient les deux lecteurs sur chaque image : le code à points SARA, puis le QR et le code-barres.
 
 ## 7. Conception
 
@@ -111,7 +114,7 @@ Un autre appareil ne verra donc qu'une suite de caractères inutilisable.
 
 **Envoi des badges.**
 - Les badges sont émis quand la réservation est **soldée** (statut `paid`) et que l'équipe est inscrite. Peu importe l'ordre : formulaire puis solde, ou solde puis formulaire.
-- Un mail part alors avec un PDF contenant un badge par membre : photo, nom et prénoms, rôle, entreprise, stand et espace, QR unique.
+- Un mail part alors avec un PDF contenant un badge par membre : photo, nom et prénoms, rôle, entreprise, stand et espace, code à points SARA unique.
 - Avant le solde, le formulaire indique : « Vos badges vous seront envoyés dès le solde de votre réservation. »
 - Les badges anonymes actuels ne sont plus créés pour les nouvelles réservations. Ceux déjà émis restent valides.
 
@@ -192,7 +195,7 @@ Verdict, couleur, son et vibration : même présentation qu'aujourd'hui, avec un
 - `team_members` :
   - id, commande, nom, prénoms, téléphone, rôle ;
   - photo (bytea, JPEG) ;
-  - code de badge (128 bits, unique) ;
+  - code de badge (10 octets aléatoires, unique) ;
   - remplacé le (date de remplacement) ;
   - date de création.
 - `orders` gagne :
