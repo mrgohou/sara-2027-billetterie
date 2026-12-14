@@ -502,6 +502,57 @@ try {
     await s.admin.query('update settings set start_date = null');
   }
 
+
+  // ---------- formulaire d'équipe (réservation soldée « id ») ----------
+  {
+    const team = async (action, body, ip = '10.0.0.1') => {
+      const res = await fetch(`http://localhost:5197/equipe/api/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip }, body: JSON.stringify(body) });
+      return { status: res.status, ...(await res.json()) };
+    };
+    const jpeg = (n = 200) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
+    const person = (last, photo = jpeg()) => ({ last, first: 'Awa', phone: '+2250700000030', role: 'Commerciale', photo });
+    const ord = (await s.admin.query('select code, team_token from orders where id = $1', [id])).rows[0];
+    const quota = (await s.admin.query('select team_quota($1) q', [id])).rows[0].q;
+    check('formulaire : mauvais jeton refusé (404)', (await team('open', { token: 'faux' })).status === 404);
+    let info = await team('open', { token: ord.team_token });
+    check('formulaire : la réservation se charge avec le jeton', info.status === 200 && info.order.code === ord.code && info.order.company && info.order.stands.length >= 1 && info.quota === quota && info.members.length === 0 && info.open === true, JSON.stringify(info));
+    const f = await team('find', { order: ord.code.toLowerCase(), contact: ' AWA@example.com ' });
+    check('formulaire : retrouvé par n° de réservation et e-mail', f.status === 200 && f.token === ord.team_token && f.info.order.code === ord.code, JSON.stringify(f));
+    check('formulaire : retrouvé par n° et téléphone', (await team('find', { order: ord.code, contact: '+225 07 00 00 00 00' })).token === ord.team_token);
+    const tries = [];
+    for (let i = 0; i < 6; i++) tries.push((await team('find', { order: ord.code, contact: 'autre@example.com' }, '10.0.0.9')).status);
+    check('formulaire : 5 refus puis pause de 15 minutes', tries.slice(0, 5).every((x) => x === 404) && tries[5] === 429, tries.join());
+    check('formulaire : la pause ne touche que cette adresse', (await team('find', { order: ord.code, contact: 'awa@example.com' }, '10.0.0.2')).status === 200);
+    const over = await team('save', { token: ord.team_token, members: Array.from({ length: quota + 1 }, (_, i) => person(`Nom${i}`)), validate: false });
+    check(`formulaire : ${quota + 1} membres pour ${quota} badges refusés`, over.status === 400 && over.message === `Vous avez droit à ${quota} badges.`, JSON.stringify(over));
+    const png = await team('save', { token: ord.team_token, members: [person('Kone', 'data:image/png;base64,iVBORw0KGgo=')], validate: false });
+    const big = await team('save', { token: ord.team_token, members: [person('Kone', jpeg(70000))], validate: false });
+    check('formulaire : photo PNG ou trop lourde refusée', png.status === 400 && big.status === 400 && png.message === 'Photo illisible : reprenez-la avec le bouton Photo.' && big.message === png.message, JSON.stringify([png, big]));
+    check('formulaire : membre incomplet refusé', (await team('save', { token: ord.team_token, members: [{ ...person('Kone'), phone: '0700' }], validate: false })).message === 'Nom, prénoms, téléphone (+225…) et fonction sont demandés pour chaque membre.');
+    check('formulaire : valider une équipe vide refusé', (await team('save', { token: ord.team_token, members: [], validate: true })).message === 'Ajoutez au moins un membre.');
+    const mailsBadges = async () => (await s.admin.query(`select count(*)::int n from mails where order_id = $1 and kind = 'badges'`, [id])).rows[0].n;
+    const m0 = await mailsBadges();
+    info = await team('save', { token: ord.team_token, members: [person('Kone'), person('Yao')], validate: true });
+    const codes1 = (await s.admin.query('select id, badge_code from team_members where order_id = $1 and replaced_at is null order by last_name', [id])).rows;
+    check('formulaire : équipe validée, 2 badges, mail des badges', info.status === 200 && info.teamAt && info.members.length === 2 && info.members[0].photo.startsWith('data:image/jpeg;base64,') && codes1.length === 2 && (await mailsBadges()) === m0 + 1, JSON.stringify(info).slice(0, 300));
+    const [kone, yao] = info.members.sort((a, b) => a.last.localeCompare(b.last));
+    info = await team('save', { token: ord.team_token, members: [{ ...kone }, { ...yao, role: 'Directeur' }], validate: true });
+    const after = (await s.admin.query('select id, last_name, role, badge_code, replaced_at from team_members where order_id = $1 order by created_at', [id])).rows;
+    const active = after.filter((x) => !x.replaced_at);
+    check('formulaire : 1 membre modifié sur 2 → nouveau badge pour lui seul', active.length === 2 && after.length === 3 && active.some((x) => x.id === kone.id && x.badge_code === codes1.find((c) => c.id === kone.id).badge_code)
+      && active.some((x) => x.last_name === 'Yao' && x.role === 'Directeur' && x.badge_code !== codes1.find((c) => c.id === yao.id).badge_code)
+      && after.find((x) => x.id === yao.id).replaced_at, JSON.stringify(after));
+    check('formulaire : la modification renvoie les badges', (await mailsBadges()) === m0 + 2);
+    info = await team('save', { token: ord.team_token, members: [info.members.find((x) => x.last === 'Kone')], validate: true });
+    check('formulaire : membre retiré → son badge est désactivé', (await s.admin.query('select count(*)::int n from team_members where order_id = $1 and replaced_at is null', [id])).rows[0].n === 1);
+    await s.admin.query(`update orders set status = 'cancelled' where id = $1`, [id]);
+    const closed = await team('save', { token: ord.team_token, members: [person('Kone')], validate: true });
+    check('formulaire : réservation annulée → fermé', closed.status === 400 && closed.message === 'Ce formulaire est fermé : réservation retirée, expirée ou annulée.' && (await team('open', { token: ord.team_token })).open === false, JSON.stringify(closed));
+    await s.admin.query(`update orders set status = 'paid' where id = $1`, [id]);
+    await s.admin.query('delete from team_members where order_id = $1', [id]);
+    await s.admin.query(`delete from mails where order_id = $1 and kind = 'badges'`, [id]);
+  }
+
   // un visiteur ne lit ni n'écrit aucune table, et n'appelle pas les fonctions internes
   const tables = (await s.admin.query(`select tablename t from pg_tables where schemaname = 'public'`)).rows;
   // cas réel Supabase : des droits peuvent être donnés par défaut, la sécurité par ligne doit suffire
@@ -510,7 +561,7 @@ try {
   for (const { t } of tables) leaks += (await s.anon.query(`select 1 from public.${t}`)).rowCount + (await s.anon.query(`delete from public.${t}`)).rowCount;
   check(`aucune des ${tables.length} tables n’est lisible ou modifiable`, leaks === 0);
   for (const tb of ['scans', 'team_members', 'checkpoints']) check(`table fermée au site : ${tb}`, (await s.anon.query(`select 1 from public.${tb}`)).rowCount === 0 && (await s.anon.query(`delete from public.${tb}`)).rowCount === 0);
-  for (const f of ['set_order_status', 'direct_sale', 'block_stand', 'set_catalog', 'hold_json', 'add_payment', 'set_refund', 'release_expired', 'queue_mails', 'notify', 'cinet_open', 'cinet_settle', 'cinet_state', 'cinet_attach', 'issue_tickets', 'scan', 'scan_cancel', 'scan_stats', 'journey']) check(`fonction interne refusée : ${f}`, /permission denied/.test(await err(s.rpc(f, { p_order: id, p_session: b }))));
+  for (const f of ['set_order_status', 'direct_sale', 'block_stand', 'set_catalog', 'hold_json', 'add_payment', 'set_refund', 'release_expired', 'queue_mails', 'notify', 'cinet_open', 'cinet_settle', 'cinet_state', 'cinet_attach', 'issue_tickets', 'scan', 'scan_cancel', 'scan_stats', 'journey', 'team_save', 'team_info']) check(`fonction interne refusée : ${f}`, /permission denied/.test(await err(s.rpc(f, { p_order: id, p_session: b }))));
 } catch (e) {
   console.error(e);
   failures++;

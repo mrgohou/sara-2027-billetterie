@@ -3,6 +3,7 @@
 // Il ne dépend que d'une base PostgreSQL : intégrée ici (serveur-local.mjs), Supabase en ligne (serveur-en-ligne.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
+import { equipeApi } from './equipe-api.mjs';
 import { adminApi, ensureSuperadmin } from './admin-api.mjs';
 import { startMailer } from './courrier.mjs';
 import { createCinetPay, createPaymentHandler } from '../supabase/functions/cinetpay/core.js';
@@ -92,7 +93,10 @@ export function startCore({ db, adminUrl, siteUrl, publicUrl, cinetpay = {}, mai
 
   const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
   /** Appels du site client et de CinetPay. Rend false si l'adresse n'est pas la sienne. */
+  const team = equipeApi(db, mailer);
   async function handle(req, res) {
+    const teamAction = req.url.match(/^\/equipe\/api\/([a-z]+)$/)?.[1];
+    if (teamAction) return await team(req, res, teamAction), true;
     const action = req.url.match(/^\/functions\/v1\/cinetpay\/([a-z]+)$/)?.[1];
     const name = req.url.match(/^\/rest\/v1\/rpc\/([a-z_]+)$/)?.[1];
     if (!action && !name) return false;
