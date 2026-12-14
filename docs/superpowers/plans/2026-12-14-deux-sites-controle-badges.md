@@ -142,7 +142,7 @@ Ces cas ne sont pas dans les tableaux de la conception, mais toucheront de vrais
   - un badge est `expired` si `v_day > settings.days`, et `not_yet` si `v_day < 1` ;
   - un badge est « passé aujourd'hui » s'il existe une ligne `scans` `ok`, non annulée, à l'entrée principale, datée d'aujourd'hui ;
   - pour un billet visiteur, le verrou d'unicité est `update tickets set used_at … where used_at is null` (comme aujourd'hui) ;
-  - une commande non `paid` donne `void` (RÉSERVATION ANNULÉE pour un badge, BILLET ANNULÉ pour un billet). Les badges ne sont envoyés qu'après le solde ; un badge dont la commande n'est plus `paid` est donc refusé.
+  - une commande `withdrawn`, `expired` ou `cancelled` donne `void` : RÉSERVATION ANNULÉE pour un badge, BILLET ANNULÉ pour un billet. Les autres états sont acceptés. `order.status` est renvoyé, et l'écran affiche « acompte » ou « soldée » (conception, partie 7.5).
 
 - [ ] **Étape 1 : écrire les tests qui échouent.** Ils couvrent une ligne par case des deux tableaux de la partie 7.5 de la conception, plus :
   - `check('scan simultané : un seul vert', …)` : 10 appels `scan` en parallèle sur le même billet à `main` → exactement 1 `ok` et 9 `used` ;
@@ -320,7 +320,7 @@ Ces cas ne sont pas dans les tableaux de la conception, mais toucheront de vrais
 
 **Fichiers :**
 - Modifier : `src/main.js`, `src/ui/ui.js`, `index.html`
-- Modifier : `scripts/serveur-en-ligne.mjs`
+- Modifier : `scripts/serveur-en-ligne.mjs`, `scripts/serveur-local.mjs` (même découpage d'adresses en local), `vite.admin.config.js` (`base: '/admin/'` pour la page admin ; les pages de contrôle gardent des liens absolus vers `/assets/`)
 - Modifier : `scripts/test-parcours.mjs`, `scripts/test-en-ligne.mjs`
 
 **Interfaces :**
@@ -330,12 +330,15 @@ Ces cas ne sont pas dans les tableaux de la conception, mais toucheront de vrais
   - Si la route est `null` : le dialogue d'accueil reste, mais ses deux boutons deviennent des liens vers `/visiteurs` et `/exposants`.
 - En ligne (`serveur-en-ligne.mjs`) :
   - Sur l'hôte de l'admin, quand le site n'a pas son propre domaine, `/visiteurs`, `/exposants` et leurs sous-chemins servent `dist/index.html`. `/exposants/equipe` sert `dist/equipe.html`, `/paiement.html` sert `dist/paiement.html`, et `/assets/*` est cherché dans `dist-admin` puis dans `dist`.
-  - **`/` reste l'espace admin** sur cet hôte partagé, pour ne pas casser l'appli de contrôle déjà installée. **C'est un écart à la conception (partie 7.1), à signaler à l'organisateur.** Avec un domaine propre au site, `/` sur ce domaine sert l'accueil.
+  - Comme le prévoit la conception (partie 7.1), `/` sert l'accueil du site (`dist/index.html`) et l'espace admin passe sur `/admin/` (`dist-admin/index.html`).
+  - Les applis de contrôle restent à la racine : `/controle.html`, `/controle-entree.html`, `/controle-espaces.html`, leurs manifestes et `/controle-sw.js`, servis depuis `dist-admin`. L'appli déjà installée continue donc de marcher.
+  - `/api` ne change pas.
+  - `ADMIN_URL` devient l'adresse du serveur suivie de `/admin`. Les liens vers l'espace admin dans les mails et le README sont mis à jour.
   - Les liens de paiement, d'équipe et « Voir le site » utilisent `SITE_URL`. Tant qu'il n'y a pas de domaine, `SITE_URL` est l'adresse du serveur, et les mails pointent vers `/exposants/...` et `/paiement.html`.
 
 - [ ] **Étape 1 : tests qui échouent.**
   - `test-parcours` : sur `/visiteurs`, aucun dialogue, onglet Stands absent, onglet Entrées présent ; sur `/exposants`, l'inverse.
-  - `test-en-ligne` : `GET /visiteurs` et `/exposants` donnent 200 avec le HTML du site ; `GET /exposants/equipe` donne 200 avec le formulaire ; `GET /` donne toujours l'espace admin.
+  - `test-en-ligne` : `GET /`, `/visiteurs` et `/exposants` donnent 200 avec le HTML du site ; `GET /exposants/equipe` donne 200 avec le formulaire ; `GET /admin/` donne l'espace admin ; `GET /controle.html` donne toujours l'appli de contrôle.
   - `test-serveur` : `create_order` mixte est refusé (déjà fait en tâche 1, garder).
 - [ ] **Étape 2 : lancer `npm test` et `npm run test:en-ligne`.** Attendu : RATÉ.
 - [ ] **Étape 3 : écrire le code.**
