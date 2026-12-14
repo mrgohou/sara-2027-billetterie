@@ -435,6 +435,45 @@ async function online(browser) {
     await p.screenshot({ path: path.join(OUT, '36-lien-paiement-fait.png'), fullPage: true });
     await p.close();
 
+    // formulaire d'équipe : réservation soldée, 2 membres avec photo
+    await local.admin.query(`update orders set status = 'paid' where id = $1`, [cid]);
+    const team = (await local.admin.query('select code, team_token from orders where id = $1', [cid])).rows[0];
+    const photo = path.join(dir, 'photo-test.jpg');
+    fs.writeFileSync(photo, await b.page.screenshot({ type: 'jpeg', quality: 80, clip: { x: 0, y: 0, width: 320, height: 400 } }));
+    const e = await browser.newPage();
+    await e.setViewport({ width: 390, height: 844 });
+    const eErrors = [];
+    e.on('pageerror', (x) => eErrors.push(x.message));
+    await e.goto(`${url}equipe.html?t=${team.team_token}`);
+    check('équipe : réservation chargée par le lien', await e.waitForFunction((c) => document.getElementById('summary')?.textContent.includes(c), { timeout: 8000 }, team.code).then(() => true, () => false));
+    const fill = async (i, last, first) => {
+      if (i > 0) await e.click('#add');
+      const m = `.member:nth-of-type(${i + 1})`;
+      await e.type(`${m} [name="last"]`, last);
+      await e.type(`${m} [name="first"]`, first);
+      await e.type(`${m} [name="phone"]`, '0707000001');
+      await e.type(`${m} [name="role"]`, 'Commercial');
+      const input = await e.$(`${m} input[type="file"][name="choose"]`);
+      await input.uploadFile(photo);
+      await e.waitForFunction((sel) => !!document.querySelector(`${sel} img.photo[src^="data:image/jpeg"]`), { timeout: 8000 }, m);
+    };
+    await fill(0, 'Kone', 'Awa');
+    await fill(1, 'Yao', 'Koffi');
+    await e.screenshot({ path: path.join(OUT, '37-equipe.png'), fullPage: true });
+    await e.click('#validate');
+    check('équipe validée : message affiché', await e.waitForFunction(() => /validée/i.test(document.getElementById('state').textContent), { timeout: 8000 }).then(() => true, () => false));
+    check('équipe : 2 membres en base', (await local.admin.query('select count(*)::int n from team_members where order_id = $1 and replaced_at is null', [cid])).rows[0].n === 2);
+    await e.screenshot({ path: path.join(OUT, '38-equipe-validee.png'), fullPage: true });
+    // sans lien : n° de réservation et e-mail
+    await e.goto(`${url}equipe.html`);
+    await e.waitForSelector('#find-order', { visible: true, timeout: 8000 });
+    await e.type('#find-order', team.code);
+    await e.type('#find-contact', 'awa@example.com');
+    await e.click('#find-go');
+    check('équipe : retrouvée par n° et e-mail', await e.waitForFunction((c) => document.getElementById('summary')?.textContent.includes(c) && document.querySelectorAll('.member').length === 2, { timeout: 8000 }, team.code).then(() => true, () => false));
+    check('équipe : aucune erreur de page', eErrors.length === 0, eErrors.join(' | '));
+    await e.close();
+
     await choose(b, 'H-123');
     await until(b, ...count(1));
     await local.stop();

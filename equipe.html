@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Mon équipe · SARA 2027</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f2b1b'/%3E%3Cpath d='M16 21Q8 13 16 4Q24 13 16 21' fill='%23febf00'/%3E%3Cpath d='M16 20Q14 25 16 29' stroke='%2368bc02' stroke-width='3' fill='none'/%3E%3C/svg%3E" />
+  </head>
+  <body class="pay-page">
+    <main class="pay-card">
+      <div class="logo" data-logo></div>
+      <div id="state" role="status"><p>Chargement de votre réservation…</p></div>
+
+      <form id="find" hidden novalidate>
+        <h1>Inscrire mon équipe</h1>
+        <p class="lead">Indiquez votre n° de réservation et l’e-mail ou le téléphone donné à la réservation.</p>
+        <label class="field">N° de réservation<input id="find-order" autocomplete="off" placeholder="SARA-XXXXXXXX" required /></label>
+        <label class="field">E-mail ou téléphone<input id="find-contact" autocomplete="email" required /></label>
+        <p class="err" id="find-error" role="alert"></p>
+        <button id="find-go" class="finish">Ouvrir mon équipe</button>
+      </form>
+
+      <div id="content" hidden>
+        <h1>Mon équipe</h1>
+        <p class="lead" id="lead"></p>
+        <table id="summary"></table>
+        <form id="team" novalidate>
+          <div id="members"></div>
+          <button type="button" id="add" class="add">+ Ajouter un membre</button>
+          <p class="err" id="error" role="alert"></p>
+          <button id="validate" class="finish">Valider mon équipe</button>
+        </form>
+      </div>
+    </main>
+    <script type="module" src="/src/equipe/equipe.js"></script>
+  </body>
+</html>
