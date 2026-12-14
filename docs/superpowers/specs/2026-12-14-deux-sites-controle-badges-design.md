@@ -20,10 +20,10 @@ Le SARA 2027 accueille deux publics qui n'ont rien à faire ensemble sur le site
    - un QR par personne et par jour (modèle actuel conservé) ;
    - au contrôle, l'agent voit toutes les informations de la commande ;
    - une seule entrée principale par billet.
-3. **Formulaire d'équipe exposant** : il produit un badge nominatif par membre (photo, code à points SARA unique, entreprise).
+3. **Formulaire d'équipe exposant** : il produit un badge nominatif par membre (photo, braille SARA unique, entreprise).
 4. **Deux applis de contrôle** : **Entrée principale** et **Entrée des espaces**.
 5. **Traçabilité** : chaque scan est enregistré (billet ou badge, poste, agent, heure, résultat), et l'historique des passages s'affiche au scan.
-6. **Code des badges exposants** : un code à points propre au SARA, que seules les applis de contrôle savent lire.
+6. **Code des badges exposants** : un « braille SARA » (grille de points entre 4 équerres), que seules les applis de contrôle savent lire ; elles affichent ensuite le vrai QR et les informations.
 
 ## 3. Hors champ
 
@@ -54,19 +54,38 @@ Le SARA 2027 accueille deux publics qui n'ont rien à faire ensemble sur le site
 | Photos | Réduites dans le navigateur (JPEG, environ 400×500 px, ≤ 40 Ko), rangées dans la base | Stockage de fichiers Supabase : clé secrète de plus, rien en local. Disque Render : effacé au redémarrage |
 | Contenu du QR | Un code aléatoire sans signification ; les informations viennent du serveur au scan | Informations en clair dans le QR : lisibles par tout téléphone, falsifiables |
 
-### Code des badges : le « code à points SARA » (choix de l'organisateur après essai)
+### Code des badges : le « braille SARA » (choix de l'organisateur après essai)
 
-Les badges exposants ne portent **pas de QR code**. Ils portent un code propre au SARA, qu'aucune application du commerce ne sait lire. Seules les applis de contrôle le décodent. Un essai a été fait le 14 décembre 2026 sur des photos simulées : 20 lectures sur 20, même en biais, flou et mal éclairé. Le code de l'essai est dans `essais/codes/codes.js`, non versionné, et sert de point de départ.
+Les badges exposants ne portent **pas de QR code**. Ils portent un code propre au SARA, qu'aucune application du commerce ne sait lire : seules les applis de contrôle le décodent. Trois formes ont été essayées le 14 décembre 2026 : un QR stylisé, un code à points et le braille SARA. L'organisateur a retenu le braille SARA, qui a été lu 40 fois sur 40 sur des photos simulées, en biais, floues, bruitées et mal éclairées. Le code de l'essai sert de point de départ : `essais/codes/braille.js`, plus le détecteur de taches et l'homographie de `essais/codes/codes.js`. Il n'est pas versionné et sera repris dans le projet.
 
-- **Grille** de 15 × 15 cases.
-- **Repères** : 4 gros disques de 3 × 3 cases dans les coins. Celui en haut à gauche est un anneau, ce qui donne le sens de lecture.
-- **Données** : sur les 189 autres cases, un gros point vaut 1 et un petit point vaut 0. Le badge montre donc une grille de points régulière, sans signe lisible.
-- **Contenu** : 10 octets aléatoires (80 bits), plus 12 octets de correction Reed-Solomon. Le code reste lisible même si environ un quart des points est abîmé.
+**Dessin**
+- Une grille régulière de **25 × 25 points** entre **4 équerres d'angle** identiques. Aucun anneau ni repère distinct.
+- La **taille** du point porte l'information : gros point = 1, petit point = 0. Les deux tailles sont proches (rayons 0,34 et 0,20 case), donc la grille paraît uniforme.
+- La **forme** de chaque point (rond, carré, carré arrondi) est tirée à partir du code. Chaque badge a ainsi un dessin propre, à la manière du braille. La forme **ne sert pas à la lecture** : à cette densité, une caméra ne distingue pas un rond d'un carré. Les formes ont la même surface, pour ne pas fausser la mesure de taille.
+
+**Contenu**
+- 10 octets aléatoires (80 bits) et 28 octets de correction Reed-Solomon, soit 304 bits.
+- Ces 304 bits sont écrits **deux fois** : la seconde copie est dispersée dans un ordre mélangé fixe. 608 cases sur 625 portent donc l'information ; les 17 dernières ont un motif fixe.
+- Un masque fixe évite les zones uniformes.
 - Une suite de 80 bits ne se devine pas. De plus, seul le serveur sait à qui elle correspond, et il ne répond qu'à un agent connecté.
+
+**Lecture**
+1. L'appli repère les 4 équerres : les 4 plus grosses taches de taille semblable, chacune mesurant environ 1/6 du carré qu'elles forment.
+2. Elle redresse l'image (homographie) et essaie les 4 sens de lecture.
+3. Elle mesure chaque point sur un petit cercle autour de son centre, avec un seuil à deux classes.
+4. Elle décode d'abord en combinant les deux copies, puis chaque copie seule.
+
+**Affichage après lecture**
+- L'appli affiche le **vrai QR** du code, redessiné en modules noirs dans un cadre vert d'eau, ainsi que les informations tirées de la base de données.
+- Ce QR n'est qu'un repère visuel pour l'agent ; il n'est jamais imprimé.
+
+**Taille d'impression** : au moins 5 cm de côté sur le badge. Les points sont plus petits que ceux d'un QR, donc l'agent tient le badge à 15–30 cm de la caméra.
+
+**Autres règles**
 - Ni le code en clair ni un code-barres ne sont imprimés sur le badge.
 - En secours, l'agent peut chercher l'exposant par son nom (voir 7.8).
 - Les **billets visiteurs** gardent leur QR code et leur code-barres actuels.
-- Les applis de contrôle essaient les deux lecteurs sur chaque image : le code à points SARA, puis le QR et le code-barres.
+- Les applis de contrôle essaient les deux lecteurs sur chaque image : le braille SARA, puis le QR et le code-barres.
 
 ## 7. Conception
 
@@ -114,7 +133,7 @@ Les badges exposants ne portent **pas de QR code**. Ils portent un code propre a
 
 **Envoi des badges.**
 - Les badges sont émis quand la réservation est **soldée** (statut `paid`) et que l'équipe est inscrite. Peu importe l'ordre : formulaire puis solde, ou solde puis formulaire.
-- Un mail part alors avec un PDF contenant un badge par membre : photo, nom et prénoms, rôle, entreprise, stand et espace, code à points SARA unique.
+- Un mail part alors avec un PDF contenant un badge par membre : photo, nom et prénoms, rôle, entreprise, stand et espace, braille SARA unique.
 - Avant le solde, le formulaire indique : « Vos badges vous seront envoyés dès le solde de votre réservation. »
 - Les badges anonymes actuels ne sont plus créés pour les nouvelles réservations. Ceux déjà émis restent valides.
 
