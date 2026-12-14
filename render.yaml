@@ -6,8 +6,11 @@ services:
     name: sara-2027
     runtime: node
     region: frankfurt
-    # « starter » : toujours allumé. L'offre gratuite s'endort après 15 minutes : sessions et mails perdus.
-    plan: starter
+    # « free » : gratuit, mais s'endort après 15 minutes sans visite. Un service de réveil gratuit
+    # (cron-job.org, appel de /sante toutes les 10 minutes) le garde éveillé : 744 h par mois sur 750 offertes.
+    # Mails : l'offre gratuite bloque les ports 25, 465 et 587 ; régler la messagerie sur le port 2525.
+    # « starter » (7 $/mois) : jamais endormi, aucun port bloqué.
+    plan: free
     buildCommand: npm ci && npm run build && npm run build:admin
     startCommand: npm run en-ligne
     healthCheckPath: /sante

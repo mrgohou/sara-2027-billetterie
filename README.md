@@ -112,6 +112,8 @@ Hébergement prévu : **Render** (HTTPS automatique, fichier `render.yaml`) et *
 5. **Noms de domaine** (facultatif) : brancher les deux noms sur le même service Render. Le nom de `SITE_URL` affiche le site client, l'autre l'espace admin. Sans nom de domaine, l'adresse Render affiche l'espace admin, et le site client peut être hébergé ailleurs (`dist/`).
 6. **Ensuite** : se connecter à l'espace admin, régler la messagerie, créer les comptes des agents, puis installer l'appli de contrôle sur leurs téléphones (rubrique « Appli mobile »). Dans l'espace marchand CinetPay, ajouter l'adresse du serveur aux adresses autorisées.
 
+**Offre gratuite de Render** (`plan: free`, réglage par défaut) : le service s'endort après 15 minutes sans visite et met une minute à se réveiller. Pour l'éviter, créer une tâche gratuite sur cron-job.org qui ouvre `https://<adresse du service>/sante` toutes les 10 minutes. Render bloque aussi l'envoi de mails sur les ports 25, 465 et 587 : dans l'espace admin, régler la messagerie sur le port **2525** (proposé par Brevo, SendGrid, Mailgun). Passer en `starter` (7 $/mois) supprime ces deux limites.
+
 Vérification avant chaque mise en ligne : `npm run test:en-ligne` démarre le serveur en ligne sur une base neuve et contrôle pages, connexion, appels du site et sécurité.
 
 Points de sécurité déjà réglés : cookie de session `Secure` en HTTPS, appels de l'espace admin acceptés seulement depuis `ADMIN_URL`, aucune page dans un cadre, caméra réservée à l'appli de contrôle, aucun fichier servi hors des dossiers construits, base chiffrée (SSL).
