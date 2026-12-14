@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { FAKE_KEY, FAKE_PASSWORD, startFakeCinetPay } from './cinetpay-essai.mjs';
 import { startSink } from './messagerie-essai.mjs';
 import { startAdmin, startLocal } from './serveur-local.mjs';
+import { brailleShapes, fromB32, SIZE as BRAILLE_SIZE } from '../src/braille/braille.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -725,6 +726,96 @@ async function admin(browser) {
   }
 }
 
+/** Applis de contrôle : Espaces (billet déjà passé à l'entrée → orange) et Entrée (badge braille lu sur une image). */
+async function controle(browser) {
+  console.log('Applis de contrôle');
+  const url = 'http://localhost:5187';
+  const local = await startLocal({ port: 5186, dbPort: 5486, adminUrl: url });
+  const space = await startAdmin(local, { port: 5187 });
+  try {
+    // billet visiteur payé, déjà passé à l'entrée principale
+    const v = await local.rpc('create_order', { p_session: randomUUID(), p_order: randomUUID(), p_buyer: { first: 'Ali', last: 'Diallo', email: 'ali@example.com', tel: '+2250707000002' }, p_stands: [], p_entries: [{ day: 1, type: 'adulte', qty: 1 }], p_total: 1000 });
+    const vid = (await local.admin.query('select id from orders where code = $1', [v.code ?? v])).rows[0]?.id ?? (await local.admin.query(`select id from orders where email = 'ali@example.com'`)).rows[0].id;
+    await local.admin.query(`update orders set status = 'paid' where id = $1`, [vid]);
+    const ticket = (await local.admin.query('select code from issue_tickets($1)', [vid])).rows[0].code;
+    await local.admin.query(`select scan($1, 'main', 'adminsara', false)`, [ticket]);
+    // badge d'un membre d'équipe, réservation soldée
+    const es = randomUUID();
+    await local.rpc('hold_stands', { p_session: es, p_ids: ['H-120'] });
+    await local.rpc('create_order', { p_session: es, p_order: randomUUID(), p_buyer: { first: 'Awa', last: 'Koné', company: 'Agro Plus', species: '', email: 'awa@example.com', tel: '+2250707000003' }, p_stands: ['H-120'], p_entries: [], p_total: (await local.admin.query(`select price from stands where id = 'H-120'`)).rows[0].price });
+    const eid = (await local.admin.query(`select id from orders where email = 'awa@example.com'`)).rows[0].id;
+    await local.admin.query(`update orders set status = 'paid' where id = $1`, [eid]);
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (x) => errors.push(x.message));
+    page.on('console', (m) => m.type() === 'error' && !/401|Failed to load resource/.test(m.text()) && errors.push(m.text()));
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    const photo = await page.screenshot({ type: 'jpeg', quality: 70, clip: { x: 0, y: 0, width: 160, height: 200 } });
+    const badge = (await local.admin.query(`insert into team_members (order_id, last_name, first_name, phone, role, photo, badge_code)
+      values ($1, 'Koné', 'Awa', '+2250707000003', 'Directrice', $2, badge_code()) returning badge_code`, [eid, photo])).rows[0].badge_code;
+    const until = (fn, ...args) => page.waitForFunction(fn, { timeout: 8000 }, ...args).then(() => true, () => false);
+
+    // Espaces : choisir Hall International, billet déjà passé à l'entrée
+    await page.goto(`${url}/controle-espaces.html`);
+    await until(() => !document.getElementById('gate').hidden);
+    await page.type('[name="id"]', 'adminsara');
+    await page.type('[name="password"]', 'sara2027');
+    await page.click('#login button');
+    check('Espaces : choix du poste au premier lancement', await until(() => document.querySelectorAll('#space-pick [data-checkpoint]').length === 8));
+    await page.screenshot({ path: path.join(OUT, '60-espaces-choix.png') });
+    await page.click('#space-pick [data-checkpoint="hall"]');
+    check('Espaces : nom de l’espace en haut', await until(() => /Hall International/.test(document.getElementById('space-name').textContent)));
+    check('Espaces : choix gardé', await page.evaluate(() => localStorage.getItem('sara-espace') === 'hall'));
+    await page.type('#code', ticket);
+    await page.click('#manual button');
+    check('Espaces : billet passé à l’entrée → orange « DÉJÀ SCANNÉ »', await until(() => document.getElementById('result').classList.contains('warn') && /DÉJÀ SCANNÉ/.test(document.querySelector('#result .verdict').textContent)));
+    check('Espaces : historique des passages', await page.evaluate(() => /Entrée principale/.test(document.getElementById('result').textContent)));
+    await page.screenshot({ path: path.join(OUT, '61-espaces-orange.png'), fullPage: true });
+
+    // Entrée principale : image d'un badge braille passée à la fonction de lecture
+    await page.goto(`${url}/controle-entree.html`);
+    await until(() => !document.getElementById('app').hidden && typeof window.__lireImage === 'function');
+    const shapes = brailleShapes(fromB32(badge));
+    const read = await page.evaluate(async (sh, size) => {
+      const c = document.createElement('canvas');
+      c.width = 720;
+      c.height = 720;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#c8c8c8';
+      ctx.fillRect(0, 0, 720, 720);
+      const k = 520 / size;
+      const o = 100;
+      for (const f of sh.shapes) {
+        ctx.fillStyle = f.c;
+        ctx.beginPath();
+        if (f.t === 'circle') ctx.arc(o + f.x * k, o + f.y * k, f.r * k, 0, Math.PI * 2);
+        else ctx.roundRect(o + f.x * k, o + f.y * k, f.w * k, f.h * k, (f.r ?? 0) * k);
+        ctx.fill();
+      }
+      return window.__lireImage(c);
+    }, shapes, BRAILLE_SIZE);
+    check('Entrée : badge braille lu sur une image', read === true);
+    check('Entrée : « BADGE RECONNU », vert', await until(() => document.getElementById('result').classList.contains('ok') && /BADGE RECONNU/.test(document.querySelector('#result .verdict').textContent)));
+    check('Entrée : photo du membre', await page.evaluate(() => document.querySelector('#result img.r-photo')?.src.startsWith('data:image/jpeg')));
+    check('Entrée : QR redessiné', await page.evaluate(() => { const c = document.querySelector('#result canvas.r-qr'); return !!c && c.width > 0; }));
+    check('Entrée : membre et entreprise', await page.evaluate(() => /Awa/.test(document.getElementById('result').textContent) && /Agro Plus/.test(document.getElementById('result').textContent)));
+    await page.screenshot({ path: path.join(OUT, '62-entree-badge.png'), fullPage: true });
+
+    // recherche d'un exposant et passage à la main
+    await page.click('#search-open');
+    await page.type('#search-q', 'Agro');
+    check('recherche : l’équipe et ses photos', await until(() => document.querySelectorAll('#search-results [data-member] img').length === 1));
+    await page.click('#search-results [data-member]');
+    check('recherche : passage à la main enregistré', await until(() => /DÉJÀ SCANNÉ|BADGE RECONNU/.test(document.querySelector('#result .verdict').textContent)) && (await local.admin.query('select count(*)::int n from scans where manual')).rows[0].n === 1);
+    check('ancienne adresse : renvoie vers l’Entrée principale', await page.goto(`${url}/controle.html`).then(() => until(() => location.pathname === '/controle-entree.html')));
+    check('aucune erreur de page', errors.length === 0, errors.join(' | '));
+    await page.close();
+  } finally {
+    await space.close();
+    await local.stop();
+  }
+}
+
 fs.mkdirSync(OUT, { recursive: true });
 // on teste la version compilée, celle des visiteurs ; le mode « test » y laisse seulement window.__sara
 const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sara-build-'));
@@ -748,7 +839,7 @@ for (let i = 0; i < 40 && !browser; i++) {
 if (!browser) throw new Error('Edge n’a pas démarré');
 const only = process.argv[2];
 try {
-  for (const run of [desktop, sites, keyboard, mobile, online, cinetpay, admin]) if (!only || run.name === only) await run(browser, server.resolvedUrls.local[0]);
+  for (const run of [desktop, sites, keyboard, mobile, online, cinetpay, admin, controle]) if (!only || run.name === only) await run(browser, server.resolvedUrls.local[0]);
 } finally {
   await browser.close();
   await server.close();

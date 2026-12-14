@@ -82,7 +82,12 @@ Les codes sont créés une seule fois (table `tickets`) : si le mail repart, ce 
 
 ### Contrôle à l'entrée
 
-Page `http://localhost:5178/controle.html` (lien « Contrôle des entrées » dans l'espace admin), ouverte avec un compte de l'équipe. L'agent scanne chaque billet avec la caméra (QR code ou code-barres), une douchette USB (elle tape le code puis Entrée) ou au clavier. Le premier scan accepte le billet et le marque utilisé ; ensuite il est refusé (« Déjà passé », avec l'heure et l'agent). Sont aussi refusés : un billet d'une commande annulée ou non soldée, un billet d'un autre jour (une fois la date du salon fixée dans les réglages) et un code inconnu. Le superadmin peut annuler un passage enregistré par erreur. Les compteurs du jour s'affichent en bas.
+Deux applis installables, ouvertes avec un compte de l'équipe (liens et QR codes dans l'onglet « Appli de contrôle » de l'espace admin) :
+
+- **Entrée principale** (`http://localhost:5178/controle-entree.html`) : billets visiteurs (un passage) et badges exposants (un passage par jour). L'ancienne adresse `/controle.html` y renvoie.
+- **Espaces** (`http://localhost:5178/controle-espaces.html`) : l'agent choisit son espace au premier lancement (choix gardé sur le téléphone, modifiable en haut de l'écran). Un billet ou badge déjà passé à l'entrée s'affiche en orange « DÉJÀ SCANNÉ » ; un code jamais contrôlé à l'entrée est refusé.
+
+L'agent lit le billet (QR code, code-barres) ou le badge (braille SARA) à la caméra, depuis une photo, à la douchette USB ou au clavier. Le verdict s'affiche en grand (vert, orange, rouge) avec un son et une vibration, puis le détail : pour un badge, la photo du membre, l'entreprise, la réservation et le QR redessiné ; pour un billet, l'acheteur, la commande, la catégorie, le jour et « billet N sur M » ; enfin l'historique des passages. « Rechercher un exposant » retrouve un membre par son nom, son entreprise ou le n° de réservation, photo à l'appui, et enregistre un passage à la main. Le superadmin peut annuler un passage enregistré par erreur.
 
 Dans l'espace admin, le menu « Contrôle des entrées » regroupe :
 - **Scanner** : ouvre la page de contrôle dans un nouvel onglet ;
@@ -109,7 +114,7 @@ Hébergement prévu : **Render** (HTTPS automatique, fichier `render.yaml`) et *
    - `SUPERADMIN_PASSWORD` : le mot de passe du superadmin en ligne (12 caractères ou plus). Le mot de passe de cet ordinateur ne marche pas en ligne ;
    - `CINETPAY_API_KEY` et `CINETPAY_API_PASSWORD`.
 4. Au premier démarrage, le serveur crée les tables, les emplacements et le superadmin. Il refuse de démarrer sans `SUPERADMIN_PASSWORD`.
-5. **Adresses** : sur l'adresse du service, `/` accueille le visiteur (choix visiteur ou exposant), `/visiteurs` et `/exposants` sont les deux sites, `/exposants/equipe` le formulaire d'équipe des exposants, `/admin/` l'espace admin. Les applis de contrôle restent à la racine (`/controle.html`…), pour que celles déjà installées continuent de marcher. **Noms de domaine** (facultatif) : brancher le nom du site (`SITE_URL`) sur le même service Render ; il n'affiche que le site.
+5. **Adresses** : sur l'adresse du service, `/` accueille le visiteur (choix visiteur ou exposant), `/visiteurs` et `/exposants` sont les deux sites, `/exposants/equipe` le formulaire d'équipe des exposants, `/admin/` l'espace admin. Les applis de contrôle restent à la racine (`/controle-entree.html`, `/controle-espaces.html` ; `/controle.html` renvoie vers l'Entrée principale). **Noms de domaine** (facultatif) : brancher le nom du site (`SITE_URL`) sur le même service Render ; il n'affiche que le site.
 6. **Ensuite** : se connecter à l'espace admin, régler la messagerie, créer les comptes des agents, puis installer l'appli de contrôle sur leurs téléphones (rubrique « Appli mobile »). Dans l'espace marchand CinetPay, ajouter l'adresse du serveur aux adresses autorisées.
 
 **Offre gratuite de Render** (`plan: free`, réglage par défaut) : le service s'endort après 15 minutes sans visite et met une minute à se réveiller. Pour l'éviter, créer une tâche gratuite sur cron-job.org qui ouvre `https://<adresse du service>/sante` toutes les 10 minutes. Render bloque aussi l'envoi de mails sur les ports 25, 465 et 587 : dans l'espace admin, régler la messagerie sur le port **2525** (proposé par Brevo, SendGrid, Mailgun). Passer en `starter` (7 $/mois) supprime ces deux limites.

@@ -71,9 +71,12 @@ try {
     const siteAsset = (await ask('/visiteurs')).text.match(/\/assets\/[^"]+\.js/)?.[0];
     check('fichiers du site trouvés', siteAsset && (await ask(siteAsset)).status === 200);
   }
-  const ctl = await ask('/controle.html');
-  check('appli de contrôle servie', ctl.status === 200 && /controle\.webmanifest/.test(ctl.text) && /camera=\(self\)/.test(ctl.headers['permissions-policy']));
-  check('manifeste de l’appli', (await ask('/controle.webmanifest')).headers['content-type'] === 'application/manifest+json');
+  for (const app of ['controle-entree', 'controle-espaces']) {
+    const ctl = await ask(`/${app}.html`);
+    check(`${app} servie`, ctl.status === 200 && ctl.text.includes(`${app}.webmanifest`) && /camera=\(self\)/.test(ctl.headers['permissions-policy']));
+    check(`manifeste de ${app}`, (await ask(`/${app}.webmanifest`)).headers['content-type'] === 'application/manifest+json');
+  }
+  check('ancienne adresse de l’appli : renvoi vers l’Entrée principale', /controle-entree\.html/.test((await ask('/controle.html')).text));
   check('service worker toujours relu', (await ask('/controle-sw.js')).headers['cache-control'] === 'no-cache');
   const asset = home.text.match(/\/assets\/[^"]+\.js/)?.[0];
   check('fichiers à empreinte gardés en cache', asset && /immutable/.test((await ask(asset)).headers['cache-control']));
@@ -92,7 +95,7 @@ try {
   check('données de l’espace admin', (await api('data', {}, cookie)).status === 200);
   check('autre origine refusée', (await ask('/api/state', { method: 'POST', headers: { Origin: 'https://pirate.example' } })).status === 403);
   const link = JSON.parse((await api('appLink', {}, cookie)).text);
-  check('lien de l’appli = adresse en ligne', link.url === `${ADMIN}/controle.html`);
+  check('liens des applis = adresse en ligne', link.entree.url === `${ADMIN}/controle-entree.html` && link.espaces.url === `${ADMIN}/controle-espaces.html`);
 
   console.log('Site client');
   const avail = await ask('/rest/v1/rpc/availability', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_session: null }) });

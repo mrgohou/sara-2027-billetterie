@@ -43,6 +43,14 @@ export async function ensureSuperadmin(db, password = SUPERADMIN.password) {
 
 /** `origin` : seule adresse acceptée. `mailer` : file des mails. */
 export function adminApi(db, mailer, origin) {
+  /** Verdict de scan complété : photo du membre (badge nominatif) et compteurs du jour. */
+  const verdict = async (r) => {
+    if (r.member?.id) {
+      const photo = (await db.query(`select translate(encode(photo, 'base64'), E'\\n', '') p from team_members where id = $1`, [r.member.id])).rows[0]?.p;
+      if (photo) r.member.photo = `data:image/jpeg;base64,${photo}`;
+    }
+    return { ...r, stats: (await db.query('select scan_stats() s')).rows[0].s };
+  };
   const sessions = new Map(); // jeton → { until, id }
   const secure = origin.startsWith('https:');
   const host = new URL(origin).host;
@@ -248,11 +256,42 @@ export function adminApi(db, mailer, origin) {
       await db.query('update accounts set active = $2 where id = $1', [id, active === true]);
       if (active !== true) closeSessions(id);
     },
-    /** Contrôle à l'entrée : un billet n'est accepté qu'une fois. Tout compte actif de l'équipe peut scanner. */
-    async scan({ code, checkpoint = 'main' }, { user }) {
+    /**
+     * Contrôle : billet ou badge lu à un poste (entrée principale ou espace). Tout compte actif de l'équipe peut scanner.
+     * Pour un badge nominatif, la photo du membre est jointe.
+     */
+    async scan({ code, checkpoint }, { user }) {
+      need(typeof checkpoint === 'string' && checkpoint, 'Choisissez votre poste.');
       need(typeof code === 'string' && code.length <= 80, 'Code illisible.');
-      const r = (await db.query('select scan($1, $2, $3, false) r', [code, checkpoint, user.id])).rows[0].r;
-      return { ...r, stats: (await db.query('select scan_stats() s')).rows[0].s };
+      return verdict((await db.query('select scan($1, $2, $3, false) r', [code, checkpoint, user.id])).rows[0].r);
+    },
+    /** Postes de contrôle actifs : l'entrée principale, puis les espaces. */
+    async checkpoints() {
+      return (await db.query('select id, name, kind from checkpoints where active order by position')).rows;
+    },
+    /** Exposant sans badge lisible : recherche par entreprise, n° de réservation ou nom d'un membre. */
+    async searchBadges({ q }) {
+      const query = String(q ?? '').trim().slice(0, 60);
+      need(query.length >= 2, 'Tapez au moins 2 caractères.');
+      const { rows } = await db.query(`
+        select o.code, o.company, o.first_name "first", o.last_name "last", o.status,
+          json_agg(json_build_object('id', m.id, 'first', m.first_name, 'last', m.last_name, 'role', m.role,
+            'photo', 'data:image/jpeg;base64,' || translate(encode(m.photo, 'base64'), E'\n', '')) order by m.last_name, m.first_name) members
+        from orders o join team_members m on m.order_id = o.id and m.replaced_at is null
+        where o.code ilike '%' || $1 || '%' or coalesce(o.company, '') ilike '%' || $1 || '%'
+          or exists (select 1 from team_members x where x.order_id = o.id and x.replaced_at is null
+            and (x.first_name || ' ' || x.last_name || ' ' || x.last_name || ' ' || x.first_name) ilike '%' || $1 || '%')
+        group by o.id order by o.company nulls last, o.code limit 10`, [query]);
+      return rows;
+    },
+    /** Passage enregistré à la main (badge illisible, exposant reconnu sur photo). */
+    async manualPass({ member, checkpoint }, { user }) {
+      need(typeof checkpoint === 'string' && checkpoint, 'Choisissez votre poste.');
+      const m = typeof member === 'string' && /^[0-9a-f-]{36}$/i.test(member)
+        ? (await db.query('select badge_code from team_members where id = $1 and replaced_at is null', [member])).rows[0]
+        : null;
+      need(m, 'Membre introuvable : son badge a peut-être été remplacé.', 404);
+      return verdict((await db.query('select scan($1, $2, $3, true) r', [m.badge_code, checkpoint, user.id])).rows[0].r);
     },
     async scanStats() {
       const { rows } = await db.query(`select scan_stats() s, to_char(start_date, 'YYYY-MM-DD') d from settings`);
@@ -285,11 +324,14 @@ export function adminApi(db, mailer, origin) {
       ]);
       return { ...head.rows[0], days: days.rows, passages: passages.rows, found: found?.rows ?? null };
     },
-    /** Lien et QR code de l'appli de contrôle, à ouvrir sur les téléphones des agents. */
+    /** Liens et QR codes des deux applis de contrôle (Entrée principale, Espaces), à ouvrir sur les téléphones des agents. */
     async appLink() {
-      const url = `${origin.replace(/\/$/, '')}/controle.html`;
-      const png = await bwipjs.toBuffer({ bcid: 'qrcode', text: url, scale: 6, eclevel: 'M', paddingwidth: 2, paddingheight: 2 });
-      return { url, qr: `data:image/png;base64,${png.toString('base64')}` };
+      const link = async (page) => {
+        const url = `${origin.replace(/\/$/, '')}/${page}`;
+        const png = await bwipjs.toBuffer({ bcid: 'qrcode', text: url, scale: 6, eclevel: 'M', paddingwidth: 2, paddingheight: 2 });
+        return { url, qr: `data:image/png;base64,${png.toString('base64')}` };
+      };
+      return { entree: await link('controle-entree.html'), espaces: await link('controle-espaces.html') };
     },
     /** Annule un passage enregistré par erreur. */
     async unscan({ code }, { user }) {

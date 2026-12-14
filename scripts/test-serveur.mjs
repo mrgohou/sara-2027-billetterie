@@ -82,6 +82,8 @@ try {
 
   // ---------- espace admin ----------
   let cookie = '';
+  /** Réponse en liste : l'aide `admin` l'étale en objet { 0: …, 1: …, status }. */
+  const rows = (x) => Object.keys(x).filter((k) => /^\d+$/.test(k)).map((k) => x[k]);
   const admin = async (action, body = {}, headers = {}) => {
     const res = await fetch(`${SPACE}/api/${action}`, { method: 'POST', headers: { Origin: SPACE, Cookie: cookie, ...headers }, body: JSON.stringify(body) });
     cookie = res.headers.get('set-cookie')?.split(';')[0] ?? cookie;
@@ -309,14 +311,15 @@ try {
   // contrôle à l'entrée (dates du salon non fixées : tous les jours acceptés)
   cookie = gateCookie;
   await s.admin.query('update settings set start_date = null');
-  const first = await admin('scan', { code: vt[0].code });
+  check('contrôle : poste obligatoire', (await admin('scan', { code: vt[0].code })).message === 'Choisissez votre poste.');
+  const first = await admin('scan', { code: vt[0].code, checkpoint: 'main' });
   check('contrôle : premier passage accepté', first.result === 'ok' && first.order.code === v2o.code && first.stats.today >= 1, JSON.stringify(first));
-  const again2 = await admin('scan', { code: vt[0].code.toLowerCase().replace(/-/g, '') });
+  const again2 = await admin('scan', { code: vt[0].code.toLowerCase().replace(/-/g, ''), checkpoint: 'main' });
   check('contrôle : second passage refusé, même saisi sans tirets', again2.result === 'used' && again2.usedBy === 'Superadmin' && again2.usedAt, JSON.stringify(again2));
-  check('contrôle : code inventé inconnu', (await admin('scan', { code: 'SARA-0000-0000-0000' })).result === 'unknown' && (await admin('scan', { code: 'n’importe quoi' })).result === 'unknown');
-  check('contrôle : annulation d’un passage par le superadmin', (await admin('unscan', { code: vt[0].code })).stats && (await admin('scan', { code: vt[0].code })).result === 'ok');
+  check('contrôle : code inventé inconnu', (await admin('scan', { code: 'SARA-0000-0000-0000', checkpoint: 'main' })).result === 'unknown' && (await admin('scan', { code: 'n’importe quoi', checkpoint: 'main' })).result === 'unknown');
+  check('contrôle : annulation d’un passage par le superadmin', (await admin('unscan', { code: vt[0].code })).stats && (await admin('scan', { code: vt[0].code, checkpoint: 'main' })).result === 'ok');
   await s.admin.query(`update settings set start_date = (now() at time zone 'Africa/Abidjan')::date - (select day from tickets where code = $1) - 1`, [vt[1].code]);
-  const wd = await admin('scan', { code: vt[1].code });
+  const wd = await admin('scan', { code: vt[1].code, checkpoint: 'main' });
   check('contrôle : billet d’un jour passé refusé', wd.result === 'expired' && wd.label === 'BILLET EXPIRÉ' && wd.tone === 'red', JSON.stringify(wd));
   await s.admin.query('update settings set start_date = null');
   {
@@ -324,13 +327,19 @@ try {
     check('contrôle : passages listés dans l’espace admin', en.passages.some((t) => t.code === vt[0].code && t.usedBy === 'Superadmin' && t.order === v2o.code) && en.visitorsIn >= 1, JSON.stringify(en.passages[0]));
     check('contrôle : billet retrouvé par la réservation', en.found?.length === vt.length && en.found.some((t) => t.code === vt[1].code && !t.usedAt));
     check('contrôle : billets visiteurs comptés par jour', en.days.some((d) => d.issued >= 1));
+    const hall = await admin('scan', { code: vt[0].code, checkpoint: 'hall' });
+    check('contrôle Espaces : billet passé à l’entrée → orange', hall.tone === 'orange' && hall.label === 'DÉJÀ SCANNÉ' && hall.checkpoint.id === 'hall', JSON.stringify(hall).slice(0, 200));
+    const cps = rows(await admin('checkpoints'));
+    check('postes actifs : entrée et 8 espaces', cps.length === 9 && cps[0].id === 'main' && cps.filter((c) => c.kind === 'space').some((c) => c.id === 'hall' && c.name), JSON.stringify(cps));
     const link = await admin('appLink');
-    check('appli de contrôle : lien et QR code', link.url === `${SPACE}/controle.html` && link.qr.startsWith('data:image/png;base64,'));
+    check('applis de contrôle : deux liens et QR codes', link.entree.url === `${SPACE}/controle-entree.html` && link.espaces.url === `${SPACE}/controle-espaces.html` && link.entree.qr.startsWith('data:image/png;base64,') && link.espaces.qr.startsWith('data:image/png;base64,'), JSON.stringify(link).slice(0, 200));
     // pages servies par Vite (non lancé ici) : on vérifie les fichiers de l'appli
     const { readFileSync, existsSync } = await import('node:fs');
     const pub = new URL('../admin/public/', import.meta.url);
-    const mf = JSON.parse(readFileSync(new URL('controle.webmanifest', pub), 'utf8'));
-    check('appli de contrôle : installable (manifeste, icônes, service worker)', mf.start_url === '/controle.html' && mf.icons.every((i) => existsSync(new URL(`.${i.src}`, pub))) && existsSync(new URL('controle-sw.js', pub)));
+    for (const app of ['controle-entree', 'controle-espaces']) {
+      const mf = JSON.parse(readFileSync(new URL(`${app}.webmanifest`, pub), 'utf8'));
+      check(`${app} : installable (manifeste, icônes, service worker)`, mf.start_url === `/${app}.html` && mf.id === `/${app}.html` && mf.icons.every((i) => existsSync(new URL(`.${i.src}`, pub))) && existsSync(new URL('controle-sw.js', pub)), JSON.stringify(mf.icons));
+    }
   }
   check('contrôle : réservé à l’équipe connectée', (await fetch(`${SPACE}/api/scan`, { method: 'POST', headers: { Origin: SPACE }, body: JSON.stringify({ code: vt[1].code }) })).status === 401);
   await refused('CinetPay : commande déjà payée', cp('start', { session: v2, order: v2id, method: 'wave' }), 'already_paid');
@@ -548,6 +557,20 @@ try {
       && active.some((x) => x.last_name === 'Yao' && x.role === 'Directeur' && x.badge_code !== codes1.find((c) => c.id === yao.id).badge_code)
       && after.find((x) => x.id === yao.id).replaced_at, JSON.stringify(after));
     check('formulaire : la modification renvoie les badges', (await mailsBadges()) === m0 + 2);
+    // contrôle : recherche d'un exposant et passage à la main
+    check('recherche d’exposant : 2 caractères au moins', (await admin('searchBadges', { q: 'a' })).status === 400);
+    const company = info.order.company;
+    const found = rows(await admin('searchBadges', { q: company.slice(0, 4) }));
+    const fo = found.find((x) => x.code === ord.code);
+    check('recherche d’exposant : équipe trouvée avec photos', fo && fo.members.length === 2 && fo.members.every((m) => m.photo.startsWith('data:image/jpeg;base64,') && m.id && m.last), JSON.stringify(found).slice(0, 300));
+    const byName = rows(await admin('searchBadges', { q: 'Yao' }));
+    check('recherche d’exposant : par nom de membre', byName.some((x) => x.code === ord.code));
+    const konePass = await admin('manualPass', { member: kone.id, checkpoint: 'hall' });
+    check('passage à la main : verdict et photo', konePass.tone && konePass.member?.id === kone.id && konePass.member.photo.startsWith('data:image/jpeg;base64,'), JSON.stringify(konePass).slice(0, 200));
+    check('passage à la main : tracé manuel', (await s.admin.query('select manual from scans where member_id = $1 order by id desc limit 1', [kone.id])).rows[0]?.manual === true);
+    const koneCode = (await s.admin.query('select badge_code from team_members where id = $1', [kone.id])).rows[0].badge_code;
+    const koneScan = await admin('scan', { code: koneCode, checkpoint: 'main' });
+    check('scan d’un badge : photo du membre', koneScan.member?.photo?.startsWith('data:image/jpeg;base64,') && koneScan.order.company === company, JSON.stringify(koneScan).slice(0, 200));
     info = await team('save', { token: ord.team_token, members: [info.members.find((x) => x.last === 'Kone')], validate: true });
     check('formulaire : membre retiré → son badge est désactivé', (await s.admin.query('select count(*)::int n from team_members where order_id = $1 and replaced_at is null', [id])).rows[0].n === 1);
     await s.admin.query(`update orders set status = 'cancelled' where id = $1`, [id]);

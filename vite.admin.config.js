@@ -10,6 +10,13 @@ export default defineConfig({
     outDir: path.resolve(import.meta.dirname, 'dist-admin'),
     emptyOutDir: true,
     chunkSizeWarningLimit: 1500,
-    rollupOptions: { input: { index: path.join(admin, 'index.html'), controle: path.join(admin, 'controle.html') } },
+    rollupOptions: {
+      input: {
+        index: path.join(admin, 'index.html'),
+        controle: path.join(admin, 'controle.html'),
+        'controle-entree': path.join(admin, 'controle-entree.html'),
+        'controle-espaces': path.join(admin, 'controle-espaces.html'),
+      },
+    },
   },
 });

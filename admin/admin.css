@@ -511,6 +511,8 @@ td:last-child { text-align: right; white-space: nowrap; }
 .app-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
 .app-qr { justify-items: center; text-align: center; }
 .app-qr img { width: 220px; height: 220px; image-rendering: pixelated; }
+.app-qrs { display: grid; gap: 14px; align-content: start; }
+.app-qr h3 { margin: 0; }
 .steps { display: grid; gap: 14px; }
 .steps ol { display: grid; gap: 6px; padding-left: 22px; }
 .url { overflow-wrap: anywhere; font-weight: 600; }

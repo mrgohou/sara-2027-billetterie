@@ -281,7 +281,7 @@ function render() {
       `<div class="nav-group" style="--c:${CTRL_COLOR}">
         <button class="nav-head" data-key="ctrl-head" data-ctrl-toggle aria-expanded="${view.ctrlOpen}" aria-controls="nav-ctrl" aria-current="false">${icon('control')}<span>Contrôle des entrées</span><i class="caret" aria-hidden="true"></i></button>
         <div class="nav-sub" id="nav-ctrl"${view.ctrlOpen ? '' : ' hidden'}>
-          <a href="/controle.html" target="_blank" rel="noopener" data-key="ctrl-scan">${icon('scan')}<span>Scanner</span><small aria-label="(nouvel onglet)">↗</small></a>
+          <a href="/controle-entree.html" target="_blank" rel="noopener" data-key="ctrl-scan">${icon('scan')}<span>Scanner</span><small aria-label="(nouvel onglet)">↗</small></a>
           ${Object.entries(CTRL).map(([id, label]) => navButton(id, label)).join('')}
         </div>
       </div>`,
@@ -1461,7 +1461,7 @@ function buildControl(tab, el) {
   el.dataset.built = '1';
   if (tab === 'passages')
     el.innerHTML = `<div class="head"><div><h2>Passages à l’entrée</h2><p class="hint">Chaque billet scanné apparaît ici. Mis à jour toutes les 10 secondes.</p></div>
-      <a class="primary" href="/controle.html" target="_blank" rel="noopener">Scanner les billets</a></div>
+      <a class="primary" href="/controle-entree.html" target="_blank" rel="noopener">Scanner les billets</a></div>
       <div id="ps-kpis" class="kpis4"></div><div id="ps-list"></div>`;
   if (tab === 'billets')
     el.innerHTML = `<div class="head"><div><h2>Billets émis</h2><p class="hint">Un billet par personne et par jour, créé quand la commande est payée et envoyé en pièce jointe du mail.</p></div></div>
@@ -1530,24 +1530,26 @@ let appLink = null;
 async function renderAppli() {
   if (!appLink) appLink = await api('appLink').catch((e) => (toast(e.message), null));
   if (!appLink || view.tab !== 'appli') return;
-  const local = /localhost|127\.0\.0\.1/.test(appLink.url);
+  const local = /localhost|127\.0\.0\.1/.test(appLink.entree.url);
+  const qr = (l, name) => `<div class="card app-qr"><h3>${name}</h3><img src="${l.qr}" alt="QR code du lien de l’appli ${name}" /><p class="url">${esc(l.url)}</p><button class="ghost" data-key="copy-link" data-copy="${esc(l.url)}">Copier le lien</button></div>`;
   fill(
     $('appli'),
-    `<div class="head"><div><h2>Appli de contrôle des entrées</h2><p class="hint">Les agents l’installent sur leur téléphone pour scanner les billets visiteurs et les badges exposants à l’entrée.</p></div>
-      <a class="primary" href="/controle.html" target="_blank" rel="noopener">Ouvrir l’appli ici</a></div>
-    ${local ? '<p class="warnbox">L’espace admin ne tourne que sur cet ordinateur : le lien ne s’ouvrira pas encore sur un téléphone. Il marchera tel quel une fois l’espace admin mis en ligne. D’ici là, scannez depuis cet ordinateur (webcam ou douchette USB).</p>' : ''}
+    `<div class="head"><div><h2>Applis de contrôle</h2><p class="hint">Deux applis à installer sur les téléphones des agents : <b>Entrée principale</b> (billets visiteurs et badges exposants, à l’entrée du salon) et <b>Espaces</b> (contrôle à l’entrée de chaque espace d’exposition).</p></div>
+      <a class="primary" href="/controle-entree.html" target="_blank" rel="noopener">Ouvrir l’Entrée principale ici</a></div>
+    ${local ? '<p class="warnbox">L’espace admin ne tourne que sur cet ordinateur : les liens ne s’ouvriront pas encore sur un téléphone. Ils marcheront tels quels une fois l’espace admin mis en ligne. D’ici là, scannez depuis cet ordinateur (webcam ou douchette USB).</p>' : ''}
     <div class="app-grid ctl-section">
       <div class="card steps">
-        <h3>Installer l’appli sur un téléphone</h3>
-        <div><strong>Android (Chrome)</strong><ol><li>Scannez le QR code avec l’appareil photo, ou ouvrez le lien.</li><li>Touchez <b>Installer</b> dans le bandeau, ou le menu ⋮ puis <b>Installer l’application</b>.</li><li>L’icône SARA Contrôle apparaît sur l’écran d’accueil.</li></ol></div>
+        <h3>Installer une appli sur un téléphone</h3>
+        <div><strong>Android (Chrome)</strong><ol><li>Scannez le QR code avec l’appareil photo, ou ouvrez le lien.</li><li>Touchez <b>Installer</b> dans le bandeau, ou le menu ⋮ puis <b>Installer l’application</b>.</li><li>L’icône SARA Entrée ou SARA Espaces apparaît sur l’écran d’accueil.</li></ol></div>
         <div><strong>iPhone (Safari)</strong><ol><li>Ouvrez le lien dans Safari.</li><li>Touchez le bouton Partager, puis <b>Sur l’écran d’accueil</b>.</li><li>Touchez <b>Ajouter</b>.</li></ol></div>
         <div><strong>Ordinateur (Edge ou Chrome)</strong><ol><li>Ouvrez l’appli, puis cliquez sur l’icône d’installation dans la barre d’adresse.</li></ol></div>
         <h3>Avant le salon</h3>
-        <ul class="steps-list"><li>Chaque agent se connecte avec son propre compte de l’équipe${isSuper() ? ' (à créer dans <button class="link" data-go="team">Équipe</button>)' : ''} : chaque passage garde le nom de l’agent.</li>
+        <ul class="steps-list"><li>Chaque agent se connecte avec son propre compte de l’équipe${isSuper() ? ' (à créer dans <button class="link" data-go="team">Équipe</button>)' : ''} : chaque passage garde le nom de l’agent et le poste.</li>
+        <li>Dans l’appli Espaces, l’agent choisit son espace au premier lancement ; il peut en changer en haut de l’écran.</li>
         <li>Autorisez l’appareil photo à la première ouverture.</li>
         <li>Fixez la date d’ouverture dans les réglages : un billet d’un autre jour sera refusé.</li></ul>
       </div>
-      <div class="card app-qr"><img src="${appLink.qr}" alt="QR code du lien de l’appli de contrôle" /><p class="url">${esc(appLink.url)}</p><button class="ghost" data-key="copy-link" data-copy="${esc(appLink.url)}">Copier le lien</button></div>
+      <div class="app-qrs">${qr(appLink.entree, 'Entrée principale')}${qr(appLink.espaces, 'Espaces')}</div>
     </div>`,
   );
 }
