@@ -115,6 +115,8 @@ async function ouverture(browser) {
       const ctx = await browser.createBrowserContext();
       const page = await ctx.newPage();
       await page.setViewport(viewport);
+      // bonne connexion réelle : les fichiers arrivent peu à peu, pas d'un coup comme en local
+      await page.emulateNetworkConditions({ download: (20 * 1024 * 1024) / 8, upload: (5 * 1024 * 1024) / 8, latency: 60 });
       await page.evaluateOnNewDocument(() => {
         const look = () => (document.querySelector('#route[open]') ? (window.__at = performance.now()) : setTimeout(look, 10));
         look();

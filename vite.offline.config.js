@@ -10,7 +10,7 @@ const filmsInPage = {
   name: 'sara-films',
   transformIndexHtml: {
     order: 'pre',
-    handler: (html) => html.replace(/rel="preload" as="fetch" crossorigin (data-film [^>]*href=")\/(src\/intro\/\w+\.mp4)"/g, (_, start, file) => `rel="alternate" ${start}data:video/mp4;base64,${fs.readFileSync(file, 'base64')}"`),
+    handler: (html) => html.replace(/rel="alternate" (data-film [^>]*href=")\/(src\/intro\/\w+\.mp4)"/g, (_, start, file) => `rel="alternate" ${start}data:video/mp4;base64,${fs.readFileSync(file, 'base64')}"`),
   },
 };
 

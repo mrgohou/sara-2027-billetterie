@@ -7,8 +7,19 @@
     <meta name="description" content="Réservez vos entrées et votre stand au SARA 2027 sur le plan 3D du Parc des Expositions d’Abidjan." />
     <title>SARA 2027 · Billetterie 3D</title>
     <!-- film du vol d'ouverture (scripts/intro/filmer.mjs), demandé tout de suite : il n'attend ni le code ni la 3D -->
-    <link rel="preload" as="fetch" crossorigin data-film media="(orientation: landscape)" href="/src/intro/paysage.mp4" />
-    <link rel="preload" as="fetch" crossorigin data-film media="(orientation: portrait)" href="/src/intro/portrait.mp4" />
+    <link rel="alternate" data-film media="(orientation: landscape)" href="/src/intro/paysage.mp4" />
+    <link rel="alternate" data-film media="(orientation: portrait)" href="/src/intro/portrait.mp4" />
+    <script>
+      // pas de rel="preload" : Edge et Chrome échouent à relire un film encore en cours d'arrivée
+      window.__film = (() => {
+        try {
+          if (sessionStorage.getItem('sara-intro') === '1') return null; // déjà vu
+        } catch {}
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches || /[?&]cinetpay=/.test(location.search)) return null;
+        const link = [...document.querySelectorAll('[data-film]')].find((l) => matchMedia(l.media).matches);
+        return link && fetch(link.href).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+      })();
+    </script>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 18Q8 10 16 1Q24 10 16 18' fill='%23f40002'/%3E%3Cpath d='M15 19Q4 18 2 7Q13 8 15 19' fill='%23febf00'/%3E%3Cpath d='M17 19Q28 18 30 7Q19 8 17 19' fill='%23bc0182'/%3E%3Cpath d='M16 18Q13 25 17 31' stroke='%2358a942' stroke-width='3' fill='none'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -238,14 +249,9 @@
           setTimeout(end, Math.max(0, 500 - performance.now()));
           return;
         }
-        const link = [...document.querySelectorAll('[data-film]')].find((l) => matchMedia(l.media).matches);
-        if (link)
-          fetch(link.href)
-            .then((r) => r.blob())
-            .then((b) => {
-              if (!over) video.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' }));
-            })
-            .catch(() => {});
+        window.__film?.then((b) => {
+          if (b && !over) video.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' }));
+        });
         let begun = false;
         const begin = () => {
           if (begun || over) return;
