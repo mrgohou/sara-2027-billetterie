@@ -12,3 +12,6 @@ ress_sara_gallery
 .env.*.local
 .claude
 essais/
+
+# film d’ouverture du site
+!src/intro/*.mp4
