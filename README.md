@@ -122,7 +122,7 @@ Hébergement prévu : **Render** (HTTPS automatique, fichier `render.yaml`) et *
 2. **Code** : mettre le dossier du projet dans un dépôt GitHub **privé**. `.env.local` (clés CinetPay) n'est jamais envoyé : il est dans `.gitignore`.
 3. **Serveur** : sur render.com, New → Blueprint, choisir le dépôt. Remplir les réglages demandés (liste commentée dans `.env.en-ligne.example`) :
    - `DATABASE_URL` : l'adresse Session pooler ;
-   - `ADMIN_URL` et `VITE_SUPABASE_URL` : l'adresse du service (`https://sara-2027.onrender.com`, ou votre nom de domaine) ;
+   - `ADMIN_URL` : l'adresse du service, copiée depuis Render (`https://….onrender.com`, ou votre nom de domaine). Le site appelle tout seul l'adresse où il est ouvert ; ailleurs que chez Render, donner aussi cette adresse dans `VITE_SUPABASE_URL` ;
    - `SITE_URL` et `VITE_SITE_URL` : l'adresse du site client ; sans nom de domaine, la même que `ADMIN_URL` ;
    - `SUPERADMIN_PASSWORD` : le mot de passe du superadmin en ligne (12 caractères ou plus). Le mot de passe de cet ordinateur ne marche pas en ligne ;
    - `CINETPAY_API_KEY` et `CINETPAY_API_PASSWORD`.

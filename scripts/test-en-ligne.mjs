@@ -17,6 +17,10 @@ const check = (label, ok, detail = '') => {
 };
 
 await build({ configFile: path.join(ROOT, 'vite.admin.config.js'), logLevel: 'warn' });
+// comme chez Render, avec une adresse de serveur mal saisie : le site doit quand même appeler son propre serveur
+process.env.RENDER = 'true';
+process.env.VITE_SUPABASE_URL = 'https://mauvaise-adresse.example';
+process.env.VITE_SUPABASE_KEY = 'sara-public';
 await build({ root: ROOT, logLevel: 'warn' }); // site client (dist), servi aussi par ce serveur
 const DB_PORT = 5507;
 const PORT = 5508;
@@ -68,6 +72,9 @@ try {
     const team = await ask('/exposants/equipe?t=abc');
     check('/exposants/equipe : formulaire d’équipe', team.status === 200 && /Mon équipe/.test(team.text));
     check('/paiement.html : lien de paiement', (await ask('/paiement.html')).status === 200);
+    const js = fs.readdirSync(path.join(ROOT, 'dist/assets')).filter((f) => f.endsWith('.js')).map((f) => [f, fs.readFileSync(path.join(ROOT, 'dist/assets', f), 'utf8')]);
+    const wrong = js.filter(([, code]) => code.includes('mauvaise-adresse')).map(([f]) => f);
+    check('le site appelle le serveur qui l’affiche, même si VITE_SUPABASE_URL est fausse', !wrong.length && js.some(([, code]) => code.includes('location.origin')), wrong.join(', '));
     const siteAsset = (await ask('/visiteurs')).text.match(/\/assets\/[^"]+\.js/)?.[0];
     check('fichiers du site trouvés', siteAsset && (await ask(siteAsset)).status === 200);
   }
