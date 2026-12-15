@@ -88,7 +88,10 @@ export class Director {
     this._setMode('flying');
   }
 
-  /** Plan d'ouverture : rase-mottes devant le portique d'entrée puis montée en plan général. */
+  /**
+   * Plan d'ouverture : rase-mottes devant le portique d'entrée puis montée en plan général.
+   * Les visiteurs en voient le film (src/intro), prêt avant la 3D ; il se refait avec `node scripts/intro/filmer.mjs`.
+   */
   playIntro() {
     const cam = this.camera;
     const end = this.overviewPose();

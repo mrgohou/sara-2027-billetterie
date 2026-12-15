@@ -6,6 +6,9 @@
     <meta name="theme-color" content="#ffffff" />
     <meta name="description" content="Réservez vos entrées et votre stand au SARA 2027 sur le plan 3D du Parc des Expositions d’Abidjan." />
     <title>SARA 2027 · Billetterie 3D</title>
+    <!-- film du vol d'ouverture (scripts/intro/filmer.mjs), demandé tout de suite : il n'attend ni le code ni la 3D -->
+    <link rel="preload" as="fetch" crossorigin data-film media="(orientation: landscape)" href="/src/intro/paysage.mp4" />
+    <link rel="preload" as="fetch" crossorigin data-film media="(orientation: portrait)" href="/src/intro/portrait.mp4" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 18Q8 10 16 1Q24 10 16 18' fill='%23f40002'/%3E%3Cpath d='M15 19Q4 18 2 7Q13 8 15 19' fill='%23febf00'/%3E%3Cpath d='M17 19Q28 18 30 7Q19 8 17 19' fill='%23bc0182'/%3E%3Cpath d='M16 18Q13 25 17 31' stroke='%2358a942' stroke-width='3' fill='none'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -17,10 +20,16 @@
     <div id="loader">
       <div class="loader-inner">
         <div class="logo" data-logo></div>
-        <div class="loader-bar"><span id="loader-bar"></span></div>
-        <p id="loader-text">Ouverture du salon…</p>
+        <div class="loader-bar"><span></span></div>
+        <p>Ouverture du salon…</p>
       </div>
     </div>
+    <!-- vol d'ouverture filmé puis vue d'ensemble, en attendant que la scène 3D soit prête derrière -->
+    <div id="intro" aria-hidden="true">
+      <picture><source media="(orientation: portrait)" srcset="/src/intro/portrait.webp" /><img src="/src/intro/paysage.webp" alt="" /></picture>
+      <video muted playsinline></video>
+    </div>
+    <div id="wait" role="status"><span id="wait-text">Le salon 3D s’installe…</span><i><b id="wait-bar"></b></i></div>
 
     <header id="topbar" class="ui">
       <div class="brand">
@@ -181,6 +190,74 @@
       <span id="cursor-label"></span>
     </div>
     <div id="cursor-dot" aria-hidden="true"></div>
+    <script>
+      // Ouverture en moins de 3 s : logo, film, choix du profil. Rien ici n'attend le serveur ni la carte graphique.
+      // main.js prend la suite par window.__intro : `ended` (film fini), `choice` (profil choisi avant que le site soit prêt).
+      (() => {
+        const FILM_AT = 900; // ms après l'ouverture de la page
+        const FILM = 1500;
+        const $ = (id) => document.getElementById(id);
+        const video = document.querySelector('#intro video');
+        const route = $('route');
+        const intro = (window.__intro = { choice: null, taken: false });
+        let finish;
+        intro.ended = new Promise((r) => (finish = r));
+        // le film une fois par session ; jamais au retour d'un paiement ni avec « réduire les animations »
+        let still = matchMedia('(prefers-reduced-motion: reduce)').matches || /[?&]cinetpay=/.test(location.search);
+        try {
+          still ||= sessionStorage.getItem('sara-intro') === '1';
+          sessionStorage.setItem('sara-intro', '1');
+        } catch {}
+        document.body.classList.add('opening');
+        let over = false;
+        const end = () => {
+          if (over) return;
+          over = true;
+          removeEventListener('pointerdown', end);
+          removeEventListener('keydown', skip);
+          $('loader')?.remove();
+          $('intro')?.classList.remove('zoom');
+          document.body.classList.remove('opening');
+          if (!/^\/(visiteurs|exposants)\/?$/.test(location.pathname) && !/[?&]cinetpay=/.test(location.search)) route.showModal();
+          finish();
+        };
+        const skip = (e) => !['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) && end();
+        route.addEventListener('cancel', (e) => e.preventDefault()); // un profil est obligatoire
+        route.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-route]');
+          if (!b || intro.taken) return;
+          e.preventDefault();
+          intro.choice = b.dataset.route;
+          route.close();
+        });
+        if (still) {
+          setTimeout(end, Math.max(0, 500 - performance.now()));
+          return;
+        }
+        const link = [...document.querySelectorAll('[data-film]')].find((l) => matchMedia(l.media).matches);
+        if (link)
+          fetch(link.href)
+            .then((r) => r.blob())
+            .then((b) => {
+              if (!over) video.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' }));
+            })
+            .catch(() => {});
+        setTimeout(
+          () => {
+            // film pas encore arrivé ou refusé (économie d'énergie) : la vue d'ensemble s'approche doucement
+            if (video.readyState >= 3) {
+              video.classList.add('on');
+              video.play().catch(() => (video.classList.remove('on'), $('intro').classList.add('zoom')));
+            } else $('intro').classList.add('zoom');
+            $('loader').classList.add('gone');
+            addEventListener('pointerdown', end);
+            addEventListener('keydown', skip);
+            setTimeout(end, FILM);
+          },
+          Math.max(0, FILM_AT - performance.now()),
+        );
+      })();
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

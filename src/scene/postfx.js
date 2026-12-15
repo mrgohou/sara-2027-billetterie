@@ -58,7 +58,13 @@ export class PostFX {
     const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: QUALITY.msaa });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.composer.addPass(new OutputPass());
+    this.output = new OutputPass();
+    // réglages que la passe calcule d'habitude à sa première image : connus d'avance, pour la préparer avec le reste
+    Object.assign(this.output, { _outputColorSpace: renderer.outputColorSpace, _toneMapping: renderer.toneMapping });
+    this.output.material.defines = { SRGB_TRANSFER: '', NEUTRAL_TONE_MAPPING: '' };
+    this.composer.addPass(this.output);
+    this.checked = new WeakSet(); // programmes graphiques déjà vérifiés
+    this.depth = []; // matériaux d'ombre préparés
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
     /** Paramètres animables par la caméra et les interactions. */
@@ -72,13 +78,87 @@ export class PostFX {
     this.grade.uniforms.uRes.value.copy(size);
   }
 
-  /** Prépare les effets graphiques en arrière-plan : sans cela, la première image fige la page plusieurs secondes. */
+  /**
+   * Prépare les effets graphiques en arrière-plan : sans cela, la première image fige la page plusieurs secondes.
+   * Trois familles : matériaux de la scène, ombres portées et filtres d'image.
+   */
   async prepare(objects, camera, scene = objects) {
     const { renderer } = this;
     renderer.setRenderTarget(this.composer.renderTarget2); // mêmes réglages de couleur que le vrai rendu
-    const ready = renderer.compileAsync(objects, camera, scene);
+    const ready = [renderer.compileAsync(objects, camera, scene), this._prepareShadows(objects, camera, scene), this._prepareFilter(this.output.material, camera)];
     renderer.setRenderTarget(null);
-    await Promise.race([ready, new Promise((r) => setTimeout(r, 15000))]); // jamais bloqué sur l'écran de chargement
+    ready.push(this._prepareFilter(this.grade.material, camera)); // dernier filtre : dessiné à l'écran
+    await Promise.race([Promise.all(ready), new Promise((r) => setTimeout(r, 15000))]); // jamais bloqué sur l'écran de chargement
+    // three.js interroge chaque programme à son premier usage, ce qui attend la carte graphique :
+    // fait ici un par un, pour que la page réponde entre deux
+    for (const program of [...renderer.info.programs]) {
+      if (this.checked.has(program)) continue;
+      this.checked.add(program);
+      program.getUniforms();
+      program.getAttributes();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
+  /** Ombres : three.js dessine chaque objet avec un matériau de profondeur, que compileAsync ne connaît pas. */
+  _prepareShadows(objects, camera, scene) {
+    if (!this.renderer.shadowMap.enabled) return null;
+    const side = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+    const casters = [];
+    objects.traverse((o) => o.isMesh && o.castShadow && !Array.isArray(o.material) && casters.push([o, o.material]));
+    for (const [o, m] of casters) {
+      o.material = new THREE.MeshDepthMaterial({ side: m.shadowSide ?? side[m.side], map: m.map, alphaMap: m.alphaMap, alphaTest: m.alphaTest });
+      this.depth.push(o.material); // gardés : three.js oublie un programme dont plus aucun matériau ne se sert
+    }
+    const each = (fn) => casters.forEach(([o]) => fn(o));
+    const { fog } = scene;
+    scene.fog = null; // pas de brume dans les ombres
+    const ready = this.renderer.compileAsync({ traverse: each, traverseVisible: each }, camera, scene);
+    scene.fog = fog;
+    for (const [o, m] of casters) o.material = m;
+    return ready;
+  }
+
+  /** Filtre appliqué à l'image entière. */
+  _prepareFilter(material, camera) {
+    return this.renderer.compileAsync(new THREE.Mesh(new THREE.PlaneGeometry(2, 2).deleteAttribute('normal'), material), camera);
+  }
+
+  /**
+   * Premier dessin réparti : un objet par effet graphique, en attendant à chaque fois la carte graphique sans bloquer
+   * la page. Dessinés d'un coup, ils la figeraient plusieurs secondes. À faire avant de lancer la boucle d'images.
+   */
+  async rehearse(scene, camera) {
+    const { renderer } = this;
+    const gl = renderer.getContext();
+    const all = [];
+    const samples = new Map();
+    scene.traverseVisible((o) => {
+      if (!o.isMesh && !o.isPoints && !o.isLine && !o.isSprite) return;
+      all.push([o, o.layers.mask, o.frustumCulled]);
+      const material = [o.material].flat()[0];
+      const key = `${renderer.properties.get(material).currentProgram?.id}|${o.castShadow}|${Object.keys(o.geometry.attributes)}`;
+      if (!samples.has(key)) samples.set(key, o);
+    });
+    for (const [o] of all) o.layers.mask = 0;
+    const limit = performance.now() + 15000;
+    for (const o of samples.values()) {
+      o.layers.mask = 1;
+      o.frustumCulled = false;
+      renderer.shadowMap.needsUpdate = o.castShadow;
+      renderer.setRenderTarget(this.composer.renderTarget2);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      o.layers.mask = 0;
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      do await new Promise((r) => setTimeout(r, 4));
+      while (performance.now() < limit && gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.UNSIGNALED);
+      gl.deleteSync(fence);
+      if (performance.now() > limit) break;
+    }
+    for (const [o, mask, culled] of all) Object.assign(o, { frustumCulled: culled }).layers.mask = mask;
+    renderer.shadowMap.needsUpdate = true;
   }
 
   render(dt, t) {

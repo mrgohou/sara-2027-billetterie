@@ -9,6 +9,7 @@ import { startSink } from './messagerie-essai.mjs';
 import { startAdmin, startLocal } from './serveur-local.mjs';
 import { brailleShapes, fromB32, SIZE as BRAILLE_SIZE } from '../src/braille/braille.js';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -98,18 +99,53 @@ async function open(browser, url, viewport, reducedMotion = false) {
   return { page, advance, fastForward, shot, mode, text, standXY, errors };
 }
 
+/** Ouverture, en temps réel : l'écran de choix en moins de 3 s, même si le serveur ne répond pas. */
+async function ouverture(browser) {
+  console.log('Ouverture');
+  const mute = http.createServer(() => {}).listen(5193); // accepte les demandes, ne répond jamais
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sara-build-'));
+  await compile(dir, 'http://localhost:5193');
+  const site = await preview({ root: ROOT, logLevel: 'error', build: { outDir: dir }, preview: { port: 5194 } });
+  const url = site.resolvedUrls.local[0];
+  try {
+    for (const [name, viewport] of [
+      ['ordinateur', { width: 1440, height: 900 }],
+      ['téléphone', { width: 390, height: 844, isMobile: true, hasTouch: true }],
+    ]) {
+      const ctx = await browser.createBrowserContext();
+      const page = await ctx.newPage();
+      await page.setViewport(viewport);
+      await page.evaluateOnNewDocument(() => {
+        const look = () => (document.querySelector('#route[open]') ? (window.__at = performance.now()) : setTimeout(look, 10));
+        look();
+        addEventListener('playing', (e) => e.target.matches?.('#intro video') && (window.__film = true), true);
+      });
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.__at, { timeout: 40000, polling: 50 });
+      const [at, film] = await page.evaluate(() => [Math.round(window.__at), !!window.__film]);
+      check(`${name} : écran de choix en moins de 3 s`, at < 3000, `${at} ms`);
+      check(`${name} : logo déjà affiché`, await page.$eval('#route .logo', (e) => !!e.querySelector('svg')));
+      check(`${name} : film d’ouverture joué`, film);
+      await page.click('[data-route="visit"]');
+      check(`${name} : choix pris en compte avant la fin du chargement`, await page.evaluate(() => !document.getElementById('route').open));
+      await ctx.close();
+    }
+  } finally {
+    await site.close();
+    mute.closeAllConnections();
+    mute.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function desktop(browser, url) {
   console.log('Ordinateur');
   const t = await open(browser, url, { width: 1440, height: 900 });
   const { page, advance, shot, text } = t;
-  await advance(1);
-  check('pendant l’intro, pas de panneau', await page.$eval('#panel', (e) => getComputedStyle(e).display === 'none'));
-  await shot('01-intro.png');
-  await advance(2.4);
-  await shot('02-intro-montee.png');
-  await advance(4);
-  check('l’intro mène au plan général', (await t.mode()) === 'overview');
-  await advance(0.6);
+  await advance(3);
+  check('après l’ouverture : plan général', (await t.mode()) === 'overview');
+  check('avant le choix, pas de panneau', await page.$eval('#panel', (e) => getComputedStyle(e).display === 'none'));
+  check('la scène 3D a remplacé le film d’ouverture', await page.evaluate(() => !document.getElementById('intro') && !document.getElementById('loader')));
   check('écran de choix exposant / visiteur', await page.$eval('#route', (e) => e.open));
   await shot('03a-choix-parcours.png');
   await page.click('[data-route="visit"]');
@@ -873,7 +909,7 @@ for (let i = 0; i < 40 && !browser; i++) {
 if (!browser) throw new Error('Edge n’a pas démarré');
 const only = process.argv[2];
 try {
-  for (const run of [desktop, sites, keyboard, mobile, online, cinetpay, admin, controle]) if (!only || run.name === only) await run(browser, server.resolvedUrls.local[0]);
+  for (const run of [ouverture, desktop, sites, keyboard, mobile, online, cinetpay, admin, controle]) if (!only || run.name === only) await run(browser, server.resolvedUrls.local[0]);
 } finally {
   await browser.close();
   await server.close();

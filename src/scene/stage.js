@@ -331,7 +331,8 @@ function playground(scene, x, z) {
   return mesh;
 }
 
-export function createStage(canvas) {
+/** `breathe` : rend la main à la page entre deux étapes longues. */
+export async function createStage(canvas, breathe = async () => {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY.maxDpr));
   renderer.setSize(innerWidth, innerHeight);
@@ -342,6 +343,7 @@ export function createStage(canvas) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
 
+  await breathe();
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog('#b9d0df', 600, 2100);
   const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 2600);
@@ -378,10 +380,13 @@ export function createStage(canvas) {
   ground(scene, SITE.park, 0.02, '#fff6e0', straw, 7);
   ground(scene, SITE.ring, 0.07, '#fff3d6', straw, 4);
   ground(scene, R(540, 462, 560, 517), 0.04, '#c9c3b6', null);
+  await breathe();
   // reflets du ciel sur les toitures, les vitres et l'eau
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envMap = pmrem.fromScene(skyScene, 0, 1, 4000).texture;
+  await breathe();
   const inside = buildVenue(scene, envMap);
+  await breathe();
 
   // ---------- volumes simples ----------
   const b = new Boxes();
@@ -440,6 +445,7 @@ export function createStage(canvas) {
   const small = herd.map((a) => ({ ...a, s: ['mouton', 'chevre'].includes(a.kind) ? 0.55 : 1 }));
   simpleMeshes.push(scatter(scene, cow('#f1e9da', '#c9a677'), paint(), small.filter((_, i) => i % 2)), scatter(scene, cow('#8d5a34', '#5f3a20'), paint(), small.filter((_, i) => i % 2 === 0)));
 
+  await breathe();
   // ---------- arbres ----------
   const trees = [];
   const free = (x, z) => !(x > X(40) && x < X(1300) && z > Z(262) && z < Z(1540));

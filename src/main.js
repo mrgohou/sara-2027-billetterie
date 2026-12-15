@@ -43,6 +43,12 @@ function walkMarker() {
   return ring;
 }
 const nextFrame = () => new Promise((r) => setTimeout(r, 16));
+/** Entre deux étapes longues : la page respire, et l'écran de choix passe d'abord si le film est près de finir. */
+async function breathe() {
+  await nextFrame();
+  if (performance.now() > 1500) await window.__intro.ended;
+  await nextFrame();
+}
 const HOLD_MS = 10 * 60 * 1000; // emplacements gardés 10 min
 const EXTEND_MS = 5 * 60 * 1000; // + 5 min, une seule fois
 const REFRESH_MS = 15 * 1000; // disponibilités relues sur le serveur
@@ -66,7 +72,15 @@ async function boot() {
   const sound = new Sound();
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   // dates et tarifs de l'espace admin ; serveur muet : valeurs de départ, et la réservation sera refusée proprement
-  if (api.ONLINE) await api.catalog().then(applyCatalog, () => {});
+  // tout est demandé d'un coup, pendant que la scène se construit
+  const server = api.ONLINE ? { catalog: api.catalog().catch(() => null), states: Promise.all([api.availability(), api.myHold()]) } : null;
+  server?.states.catch(() => {}); // l'échec est traité plus bas
+  // les enseignes sont dessinées avec ces polices
+  await Promise.all(['600 20px Dosis', '700 20px Dosis', '400 16px Figtree'].map((f) => document.fonts.load(f))).catch(() => {});
+  const stage = await createStage(canvas, breathe);
+  const { renderer, scene, camera } = stage;
+  const prices = await server?.catalog;
+  if (prices) applyCatalog(prices);
   const { stands, byId } = buildStands();
 
   let current = []; // emplacements choisis, pas encore réservés (chaque clic en ajoute)
@@ -226,7 +240,7 @@ async function boot() {
   if (api.ONLINE) {
     for (const s of stands) s.status = 'free'; // pas de disponibilités simulées
     try {
-      const [states, mine] = await Promise.all([api.availability(), api.myHold()]);
+      const [states, mine] = await server.states;
       applyStates(states);
       restored = mine.ids.length ? mine : null; // page rechargée pendant une réservation
     } catch (e) {
@@ -235,15 +249,10 @@ async function boot() {
   }
   ui.updateAvailability(stands);
 
-  ui.loading(0.15, 'Ouverture du salon…');
-  await Promise.all(['600 20px Dosis', '700 20px Dosis', '400 16px Figtree'].map((f) => document.fonts.load(f))).catch(() => {});
-  ui.loading(0.35, 'Montage des chapiteaux…');
-  await nextFrame();
-  const stage = createStage(canvas);
-  const { renderer, scene, camera } = stage;
-  ui.loading(0.65, `Installation de ${stands.length} stands…`);
-  await nextFrame();
+  ui.loading(0.35, `Installation de ${stands.length} stands…`);
+  await breathe();
   const system = new StandSystem(scene, stands);
+  await breathe();
   const post = new PostFX(renderer, scene, camera);
   const director = new Director(camera, canvas, post);
   director.onInside = (v) => {
@@ -260,9 +269,9 @@ async function boot() {
       reserve();
     },
   });
-  ui.loading(0.85, 'Arrivée des animaux…');
+  ui.loading(0.6, 'Arrivée des animaux…');
   renderer.shadowMap.needsUpdate = true;
-  await nextFrame();
+  await breathe();
   let updateModels = null;
   const modelsReady = installModels(stage, system, (objects) => post.prepare(objects, camera, scene)).then(
     (update) => (updateModels = update),
@@ -513,13 +522,16 @@ async function boot() {
     ui.setMode(mode, !anchor);
     needsPick = true;
     if (mode !== 'seat') marker.visible = false;
-    // fin de l'intro : exposant ou visiteur ? Le panneau n'apparaît qu'après ce choix.
-    if (mode !== 'intro' && !routeAsked) {
-      routeAsked = true;
-      const route = routeFromPath(location.pathname);
-      if (route) ui.applyRoute(route, false);
-      else ui.askRoute();
-    }
+  });
+  director.startAtOverview();
+  // fin du film d'ouverture (index.html) : exposant ou visiteur ? Le panneau n'apparaît qu'après ce choix.
+  // Il n'attend pas la 3D : réserver est possible tout de suite.
+  window.__intro.ended.then(() => {
+    routeAsked = window.__intro.taken = true;
+    const route = routeFromPath(location.pathname);
+    if (route) ui.applyRoute(route, false);
+    else if (window.__intro.choice) ui.chooseRoute(window.__intro.choice);
+    else ui.askRoute();
   });
   addEventListener('popstate', () => {
     if (routeAsked) ui.followPath();
@@ -613,6 +625,7 @@ async function boot() {
   const shadersReady = post.prepare(scene, camera);
   stage.setInside(false);
   await shadersReady;
+  await post.rehearse(scene, camera);
 
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') window.__sara = { modelsReady, stands, byId, system, director, ui, cart, select, renderer, scene, camera };
 
@@ -687,19 +700,11 @@ async function boot() {
     requestAnimationFrame(run);
     timer = setTimeout(() => run(performance.now()), document.hidden ? 1000 : 400);
   }
-  schedule(frame);
-
   ui.loading(1, 'Prêt');
-  ui.hideLoader();
-  // l'intro une fois par session ; un rechargement revient directement au choix du profil
-  let seen = false;
-  try {
-    seen = sessionStorage.getItem('sara-intro') === '1';
-    sessionStorage.setItem('sara-intro', '1');
-  } catch {}
+  frame(performance.now()); // première image dessinée avant de retirer l'image d'ouverture
+  ui.showScene();
+
   const back = new URLSearchParams(location.search).get('cinetpay');
-  if (seen || motion.matches || back) director.startAtOverview();
-  else director.playIntro();
   if (back) resumePayment(back);
 
   /** Retour de CinetPay : l'état est vérifié par le serveur, puis les entrées s'affichent (ou le panier revient). */

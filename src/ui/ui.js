@@ -39,6 +39,11 @@ export function routeFromPath(pathname) {
   return m ? (m[1] === 'visiteurs' ? 'visit' : 'expo') : null;
 }
 
+/** Change l'adresse sans recharger. Fichier hors ligne : le navigateur le refuse, l'adresse reste la même. */
+function goTo(path) {
+  if (location.protocol !== 'file:') history.pushState(null, '', path);
+}
+
 export class UI {
   constructor(handlers) {
     this.h = handlers;
@@ -49,7 +54,7 @@ export class UI {
     this.area = AREAS[0];
     this.reserved = false;
 
-    document.querySelectorAll('[data-logo]').forEach((el) => (el.innerHTML = logoSvg()));
+    document.querySelectorAll('[data-logo]:empty').forEach((el) => (el.innerHTML = logoSvg()));
     for (const el of document.querySelectorAll('[data-verb]')) {
       const verb = IS_TOUCH ? 'touchez' : 'cliquez';
       el.textContent = el.textContent[0] === el.textContent[0].toUpperCase() ? verb[0].toUpperCase() + verb.slice(1) : verb;
@@ -89,14 +94,17 @@ export class UI {
 
   // ---------- chargement et messages ----------
   loading(progress, text) {
-    $('loader-bar').style.transform = `scaleX(${progress})`;
-    $('loader-text').textContent = text;
+    $('wait').classList.add('on');
+    $('wait-bar').style.transform = `scaleX(${progress})`;
+    $('wait-text').textContent = text;
   }
 
-  hideLoader() {
-    const el = $('loader');
-    el.style.pointerEvents = 'none';
-    gsap.to(el, { opacity: 0, duration: 0.5, onComplete: () => el.remove() });
+  /** La scène 3D est dessinée : elle remplace l'image d'ouverture, en fondu. */
+  showScene() {
+    $('wait').remove();
+    const el = $('intro');
+    el.classList.add('gone');
+    setTimeout(() => el.remove(), 600);
   }
 
   toast(message, ms = 4200) {
@@ -279,20 +287,23 @@ export class UI {
   /** Écran d'accueil : exposant ou visiteur. Demandé à chaque chargement de la page ; le panneau apparaît ensuite. */
   askRoute() {
     const dialog = $('route');
-    if (dialog.open) return;
     if (!this.routeBound) {
       this.routeBound = true;
-      dialog.addEventListener('cancel', (e) => e.preventDefault()); // un profil est obligatoire
       dialog.addEventListener('click', (e) => {
         const b = e.target.closest('[data-route]');
         if (!b) return;
         e.preventDefault(); // lien vers le site du parcours : on y passe sans recharger le salon
         dialog.close();
-        history.pushState(null, '', ROUTE_PATHS[b.dataset.route]);
-        this.applyRoute(b.dataset.route, true);
+        this.chooseRoute(b.dataset.route);
       });
     }
-    dialog.showModal(); // entrée animée en CSS
+    if (!dialog.open) dialog.showModal(); // déjà ouvert par l'ouverture (index.html) ; entrée animée en CSS
+  }
+
+  /** Profil choisi sur l'écran d'accueil : on passe à son adresse. */
+  chooseRoute(route) {
+    goTo(ROUTE_PATHS[route]);
+    this.applyRoute(route, true);
   }
 
   /** Ouvre un seul parcours : visiteur (entrées, promenade) ou exposant (stands). L'onglet de l'autre parcours est caché. */
@@ -322,7 +333,7 @@ export class UI {
   /** « Changer de profil » : revient à l'écran d'accueil. */
   changeRoute() {
     this.route = null;
-    history.pushState(null, '', '/');
+    goTo('/');
     delete document.body.dataset.route;
     this.askRoute();
   }
