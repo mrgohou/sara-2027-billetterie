@@ -108,6 +108,8 @@ Dans l'espace admin, le menu « Contrôle des entrées » regroupe :
 
 Les deux applis sont installables (manifestes `admin/public/controle-entree.webmanifest` et `controle-espaces.webmanifest`, service worker `admin/public/controle-sw.js`) : sur Android, « Installer l'application » ; sur iPhone, Partager puis « Sur l'écran d'accueil ». Les icônes se refont avec `node scripts/icones-controle.mjs`.
 
+**Applis Android (APK).** `SARA-Entree.apk` et `SARA-Espaces.apk` ouvrent chacune son appli en ligne en plein écran (Trusted Web Activity, Android 7 et plus). Sur le téléphone : copier l'APK, l'ouvrir, autoriser l'installation depuis cette source, puis se connecter une fois avec son compte d'agent. Le serveur publie `/.well-known/assetlinks.json` (`admin/public/.well-known/`), qui relie les APK au site : sans lui, une barre d'adresse s'affiche en haut. Pour les reconstruire (nouvelle version : augmenter `appVersionCode`) : `scripts/android/construire-apk.mjs`, avec Java 17, le kit Android et la clé de signature rangés dans `~/.sara-android` (voir l'en-tête du script). **Sauvegardez `~/.sara-android/cle/`** : une mise à jour doit porter la même signature.
+
 Tant que le serveur ne tourne que sur cet ordinateur, l'appli ne s'ouvre que sur lui (webcam ou douchette). Pour scanner avec les téléphones des agents, il faut mettre l'espace admin en ligne (en HTTPS, exigé par les téléphones pour la caméra et l'installation).
 
 ## Mise en ligne

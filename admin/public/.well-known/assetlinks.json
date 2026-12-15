@@ -1,0 +1,26 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ci.sara2027.controle.entree",
+      "sha256_cert_fingerprints": [
+        "E1:EF:26:A5:6B:2E:60:8B:F3:09:AB:8D:57:30:DD:BB:7B:99:CA:BB:DD:11:DA:D4:0C:8F:F1:7D:2B:25:6C:5B"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ci.sara2027.controle.espaces",
+      "sha256_cert_fingerprints": [
+        "E1:EF:26:A5:6B:2E:60:8B:F3:09:AB:8D:57:30:DD:BB:7B:99:CA:BB:DD:11:DA:D4:0C:8F:F1:7D:2B:25:6C:5B"
+      ]
+    }
+  }
+]

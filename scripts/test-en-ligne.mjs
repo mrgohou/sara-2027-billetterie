@@ -76,6 +76,11 @@ try {
     check(`${app} servie`, ctl.status === 200 && ctl.text.includes(`${app}.webmanifest`) && /camera=\(self\)/.test(ctl.headers['permissions-policy']));
     check(`manifeste de ${app}`, (await ask(`/${app}.webmanifest`)).headers['content-type'] === 'application/manifest+json');
   }
+  {
+    const al = await ask('/.well-known/assetlinks.json');
+    const links = al.status === 200 ? JSON.parse(al.text) : [];
+    check('applis Android : lien avec le site (assetlinks.json)', /application\/json/.test(al.headers['content-type']) && ['ci.sara2027.controle.entree', 'ci.sara2027.controle.espaces'].every((p) => links.some((l) => l.target.package_name === p && l.target.sha256_cert_fingerprints.length === 1)), `${al.status} ${al.headers['content-type']}`);
+  }
   check('ancienne adresse de l’appli : renvoi vers l’Entrée principale', /controle-entree\.html/.test((await ask('/controle.html')).text));
   check('service worker toujours relu', (await ask('/controle-sw.js')).headers['cache-control'] === 'no-cache');
   const asset = home.text.match(/\/assets\/[^"]+\.js/)?.[0];
