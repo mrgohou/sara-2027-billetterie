@@ -77,6 +77,7 @@ async function boot() {
   server?.states.catch(() => {}); // l'échec est traité plus bas
   // les enseignes sont dessinées avec ces polices
   await Promise.all(['600 20px Dosis', '700 20px Dosis', '400 16px Figtree'].map((f) => document.fonts.load(f))).catch(() => {});
+  await window.__intro.started;
   const stage = await createStage(canvas, breathe);
   const { renderer, scene, camera } = stage;
   const prices = await server?.catalog;
