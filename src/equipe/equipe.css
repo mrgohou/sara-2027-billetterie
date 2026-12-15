@@ -21,3 +21,5 @@
   .photo, .no-photo { width: 96px; height: 120px; }
 }
 #summary td:first-child { white-space: nowrap; color: var(--soft); }
+/* pay.css garde les prix sur une ligne ; ici les stands et les noms longs doivent pouvoir passer à la ligne */
+#summary td:last-child { white-space: normal; overflow-wrap: anywhere; }

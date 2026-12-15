@@ -474,6 +474,15 @@ async function online(browser) {
     };
     await fill(0, 'Kone', 'Awa');
     await fill(1, 'Yao', 'Koffi');
+    for (const width of [390, 320]) {
+      await e.setViewport({ width, height: 844 });
+      const over = await e.evaluate(() => {
+        const t = document.getElementById('summary');
+        return { page: document.documentElement.scrollWidth - innerWidth, summary: Math.round(t.getBoundingClientRect().right - t.parentElement.getBoundingClientRect().right) };
+      });
+      check(`équipe : rien ne dépasse sur un téléphone de ${width} px`, over.page <= 0 && over.summary <= 0, JSON.stringify(over));
+    }
+    await e.setViewport({ width: 390, height: 844 });
     await e.screenshot({ path: path.join(OUT, '37-equipe.png'), fullPage: true });
     await e.click('#validate');
     check('équipe validée : message affiché', await e.waitForFunction(() => /validée/i.test(document.getElementById('state').textContent), { timeout: 8000 }).then(() => true, () => false));
